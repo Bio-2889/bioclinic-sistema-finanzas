@@ -660,6 +660,11 @@
         6: { halign: "right" },
         7: { halign: "right" },
         9: { halign: "right" }
+      },
+      didParseCell: (data) => {
+        if (data.section === "foot" && [6, 7, 9].includes(data.column.index)) {
+          data.cell.styles.halign = "right";
+        }
       }
     });
 

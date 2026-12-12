@@ -281,11 +281,30 @@
   }
 
   function cerrarSesion() {
-    sesionActual = null;
-    document.getElementById("mainView").classList.add("hidden");
-    document.getElementById("appHeader").classList.add("hidden");
-    document.getElementById("loginView").classList.remove("hidden");
-  }
+  sesionActual = null;
+  cacheBonos = [];
+  ultimoInformeCuadratura = null;
+
+  ["formBonos", "formCuadratura", "formFinanzas"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.reset();
+  });
+
+  ["bonosMsg", "cuadraturaMsg", "finanzasMsg", "loginMsg"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = "";
+  });
+
+  ["tablaBonosBody", "cuadraturaReporteArea", "reporteMensualArea"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = "";
+  });
+
+  document.getElementById("loginPass").value = "";
+  document.getElementById("mainView").classList.add("hidden");
+  document.getElementById("appHeader").classList.add("hidden");
+  document.getElementById("loginView").classList.remove("hidden");
+}
 
   function configurarInterfazPorRol() {
     document.getElementById("loginView").classList.add("hidden");

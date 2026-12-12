@@ -6,7 +6,7 @@
   <title>Sistema BIOCLINIC - Finanzas, Bonos y Cuadratura</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
   <style>
     :root {
       --primary: #1d568f;
@@ -25,6 +25,39 @@
     header {
       background: var(--primary); color: #fff; padding: 14px 20px;
       display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;
+    }
+    .brand-corner-login {
+      position: fixed;
+      top: 14px;
+      right: 16px;
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 6px 10px;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+      z-index: 20;
+    }
+    .brand-corner-login img {
+      height: 44px;
+      width: auto;
+      display: block;
+    }
+    .header-brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .header-logo-box {
+      background: #ffffff;
+      border-radius: 8px;
+      padding: 4px 8px;
+      display: flex;
+      align-items: center;
+    }
+    .header-logo-box img {
+      height: 34px;
+      width: auto;
+      display: block;
     }
     .container { max-width: 1200px; margin: 20px auto; padding: 0 16px; }
     .card {
@@ -45,6 +78,7 @@
     button:hover { background: var(--primary-dark); }
     button.secondary { background: #475569; }
     button.export { background: #0f766e; }
+    button.pdf-btn { background: #1d568f; }
     button:disabled { opacity: 0.5; cursor: not-allowed; }
     .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
     .tab-btn { background: #e2e8f0; color: var(--text); }
@@ -65,10 +99,19 @@
 </head>
 <body>
 
+<div id="loginCornerLogo" class="brand-corner-login">
+  <img src="Logo_bioclinic.png" alt="Logo BIOCLINIC" />
+</div>
+
 <header id="appHeader" class="hidden">
-  <div>
-    <strong>BIOCLINIC</strong> — Sistema Operativo y Financiero
-    <span id="userBadge" class="badge"></span>
+  <div class="header-brand">
+    <div class="header-logo-box">
+      <img src="Logo_bioclinic.png" alt="Logo BIOCLINIC" />
+    </div>
+    <div>
+      <strong>BIOCLINIC</strong> — Sistema Operativo y Financiero
+      <span id="userBadge" class="badge"></span>
+    </div>
   </div>
   <button class="secondary" onclick="cerrarSesion()">Cerrar sesión</button>
 </header>
@@ -89,7 +132,6 @@
     <div id="loginMsg" class="msg"></div>
   </div>
 
-  
   <!-- SISTEMA PRINCIPAL -->
   <div id="mainView" class="hidden">
     <div id="tabsBar" class="tabs"></div>
@@ -122,11 +164,18 @@
       <div id="bonosMsg" class="msg"></div>
 
       <hr style="margin:20px 0; border:none; border-top:1px solid var(--border);" />
-      <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px;">
-        <h3>Registros y Exportación</h3>
+      <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-end; gap:12px;">
+        <div>
+          <h3 style="margin-bottom:8px;">Registros y Exportación</h3>
+          <label for="filtroAdminExport">Elegir Administrativa para Exportar</label>
+          <select id="filtroAdminExport" style="min-width:230px;" onchange="renderizarTablaBonos()">
+            <option value="__TODAS__">Todas las Administrativas</option>
+          </select>
+        </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
           <button class="secondary" onclick="cargarBonos()">Actualizar tabla</button>
-          <button class="export" onclick="exportarBonosCSV()">Exportar Informe (CSV/Excel)</button>
+          <button class="export" onclick="exportarBonosCSV()">Exportar CSV</button>
+          <button class="pdf-btn" onclick="exportarBonosPDF()">Exportar PDF</button>
         </div>
       </div>
       <div style="overflow-x:auto;">
@@ -241,7 +290,6 @@
 </div>
 
 <script>
-  // 1. REEMPLAZA ESTOS VALORES CON LOS DE TU PROYECTO EN SUPABASE
   const SUPABASE_URL = "https://wchtxwrajmhqqtojtjjq.supabase.co";
   const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndjaHR4d3Jham1ocXF0b2p0ampxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcwOTg3MzcsImV4cCI6MjExMjY3NDczN30.MVqjATRsq8BE__NQvDmCqoIN1IyNMqmOyS4I9n18gt8";
   const CLAVE_SISTEMA = "bioclinic2026";
@@ -284,33 +332,40 @@
   }
 
   function cerrarSesion() {
-  sesionActual = null;
-  cacheBonos = [];
-  ultimoInformeCuadratura = null;
+    sesionActual = null;
+    cacheBonos = [];
+    ultimoInformeCuadratura = null;
 
-  ["formBonos", "formCuadratura", "formFinanzas"].forEach((id) => {
-    const el = document.getElementById(id);
-    if (el) el.reset();
-  });
+    ["formBonos", "formCuadratura", "formFinanzas"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.reset();
+    });
 
-  ["bonosMsg", "cuadraturaMsg", "finanzasMsg", "loginMsg"].forEach((id) => {
-    const el = document.getElementById(id);
-    if (el) el.textContent = "";
-  });
+    ["bonosMsg", "cuadraturaMsg", "finanzasMsg", "loginMsg"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = "";
+    });
 
-  ["tablaBonosBody", "cuadraturaReporteArea", "reporteMensualArea"].forEach((id) => {
-    const el = document.getElementById(id);
-    if (el) el.innerHTML = "";
-  });
+    ["tablaBonosBody", "cuadraturaReporteArea", "reporteMensualArea"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.innerHTML = "";
+    });
 
-  document.getElementById("loginPass").value = "";
-  document.getElementById("mainView").classList.add("hidden");
-  document.getElementById("appHeader").classList.add("hidden");
-  document.getElementById("loginView").classList.remove("hidden");
-}
+    const filtroAdmin = document.getElementById("filtroAdminExport");
+    if (filtroAdmin) {
+      filtroAdmin.innerHTML = `<option value="__TODAS__">Todas las Administrativas</option>`;
+    }
+
+    document.getElementById("loginPass").value = "";
+    document.getElementById("mainView").classList.add("hidden");
+    document.getElementById("appHeader").classList.add("hidden");
+    document.getElementById("loginView").classList.remove("hidden");
+    document.getElementById("loginCornerLogo").classList.remove("hidden");
+  }
 
   function configurarInterfazPorRol() {
     document.getElementById("loginView").classList.add("hidden");
+    document.getElementById("loginCornerLogo").classList.add("hidden");
     document.getElementById("mainView").classList.remove("hidden");
     document.getElementById("appHeader").classList.remove("hidden");
     document.getElementById("userBadge").textContent =
@@ -333,14 +388,12 @@
       tabs.push({ id: "modFinanzas", label: "Finanzas y Reporte Mensual" });
     }
 
-    // Configurar solo lectura para FINANZAS en Bonos y Cuadratura
     const soloLectura = rol === "FINANZAS";
     document.getElementById("bonosReadonlyNote").classList.toggle("hidden", !soloLectura);
     document.getElementById("btnGuardarBono").disabled = soloLectura;
     document.getElementById("cuadraturaReadonlyNote").classList.toggle("hidden", !soloLectura);
     document.getElementById("btnGuardarCuadratura").disabled = soloLectura;
 
-    // Prellenar sucursal si es ADM
     if (rol === "ADM" && sesionActual.sucursal) {
       document.getElementById("bSucursal").value = sesionActual.sucursal;
       document.getElementById("bSucursal").readOnly = true;
@@ -411,17 +464,38 @@
     }
   }
 
-  async function cargarBonos() {
-    let query = db.from("registro_bonos").select("*").order("fecha", { ascending: false }).order("id", { ascending: false });
-    if (sesionActual.rol === "ADM" && sesionActual.sucursal) {
-      query = query.eq("sucursal", sesionActual.sucursal);
-    }
-    const { data, error } = await query;
-    if (error) return;
-    cacheBonos = data || [];
+  function poblarFiltroAdministrativas() {
+    const select = document.getElementById("filtroAdminExport");
+    if (!select) return;
+    const valorPrevio = select.value;
+    const admins = [...new Set(
+      cacheBonos
+        .map((r) => (r.administrativa || "").trim())
+        .filter(Boolean)
+    )].sort((a, b) => a.localeCompare(b, "es"));
 
+    select.innerHTML = `<option value="__TODAS__">Todas las Administrativas</option>` +
+      admins.map((adm) => `<option value="${adm.replace(/"/g, "&quot;")}">${adm}</option>`).join("");
+
+    select.value = [...select.options].some((o) => o.value === valorPrevio) ? valorPrevio : "__TODAS__";
+  }
+
+  function obtenerBonosFiltrados() {
+    const seleccionada = document.getElementById("filtroAdminExport")?.value || "__TODAS__";
+    if (seleccionada === "__TODAS__") return cacheBonos;
+    return cacheBonos.filter((r) => (r.administrativa || "").trim() === seleccionada);
+  }
+
+  function renderizarTablaBonos() {
+    const filas = obtenerBonosFiltrados();
     const tbody = document.getElementById("tablaBonosBody");
-    tbody.innerHTML = cacheBonos.map((r) => `
+    if (!tbody) return;
+    if (!filas.length) {
+      tbody.innerHTML = `<tr><td colspan="11" style="text-align:center; color:var(--muted);">No hay registros para el filtro seleccionado.</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = filas.map((r) => `
       <tr>
         <td>${r.sucursal}</td>
         <td>${r.administrativa}</td>
@@ -438,22 +512,159 @@
     `).join("");
   }
 
+  async function cargarBonos() {
+    let query = db.from("registro_bonos").select("*").order("fecha", { ascending: false }).order("id", { ascending: false });
+    if (sesionActual.rol === "ADM" && sesionActual.sucursal) {
+      query = query.eq("sucursal", sesionActual.sucursal);
+    }
+    const { data, error } = await query;
+    if (error) return;
+    cacheBonos = data || [];
+    poblarFiltroAdministrativas();
+    renderizarTablaBonos();
+  }
+
   function exportarBonosCSV() {
-    if (!cacheBonos.length) {
-      alert("No hay registros de bonos para exportar.");
+    const filas = obtenerBonosFiltrados();
+    if (!filas.length) {
+      alert("No hay registros de bonos para exportar con la selección actual.");
       return;
     }
+    const adminSel = document.getElementById("filtroAdminExport").value;
+    const sufijo = adminSel === "__TODAS__" ? "todas" : adminSel.toLowerCase().replace(/[^a-z0-9]+/gi, "_");
+
     const headers = [
       "SUCURSAL", "ADMINISTRATIVA", "FECHA", "N_INGRESO", "FINANCIADOR",
       "N_FOLIO_BONO", "VALOR_TOTAL_BONO", "VALOR_COPAGO_BONO", "N_BOLETA",
       "VALOR_TOTAL_BOLETA", "OBSERVACIONES"
     ];
-    const rows = cacheBonos.map((r) => [
+    const rows = filas.map((r) => [
       r.sucursal, r.administrativa, r.fecha, r.n_ingreso, r.financiador,
       r.n_folio_bono, r.valor_total_bono, r.valor_copago_bono, r.n_boleta || "",
       r.valor_total_boleta, r.observaciones || ""
     ]);
-    descargarCSV("informe_bonos_bioclinic.csv", headers, rows);
+    descargarCSV(`informe_bonos_${sufijo}.csv`, headers, rows);
+  }
+
+  function cargarImagenComoDataURL(ruta) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = () => {
+        const canvas = document.createElement("canvas");
+        canvas.width = img.naturalWidth;
+        canvas.height = img.naturalHeight;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0);
+        resolve({
+          dataUrl: canvas.toDataURL("image/png"),
+          width: img.naturalWidth,
+          height: img.naturalHeight
+        });
+      };
+      img.onerror = reject;
+      img.src = ruta;
+    });
+  }
+
+  async function exportarBonosPDF() {
+    const filas = obtenerBonosFiltrados();
+    if (!filas.length) {
+      alert("No hay registros de bonos para generar el PDF.");
+      return;
+    }
+
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+
+    const adminSel = document.getElementById("filtroAdminExport").value;
+    const etiquetaAdmin = adminSel === "__TODAS__" ? "Todas las Administrativas" : adminSel;
+    const sucursalEtiqueta = sesionActual?.sucursal || [...new Set(filas.map((f) => f.sucursal))].join(", ") || "BIOCLINIC";
+
+    doc.setFillColor(29, 86, 143);
+    doc.rect(0, 0, 297, 26, "F");
+    doc.setTextColor(255, 255, 255);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(14);
+    doc.text("BIOCLINIC — INFORME DE REGISTRO DE BONOS", 14, 11);
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9.5);
+    doc.text(`Sucursal: ${sucursalEtiqueta}   |   Administrativa: ${etiquetaAdmin}`, 14, 18);
+    doc.text(`Emitido: ${new Date().toLocaleString("es-CL")}`, 14, 23.5);
+
+    try {
+      const logo = await cargarImagenComoDataURL("Logo_bioclinic.png");
+      const boxW = 34;
+      const boxH = 18;
+      const boxX = 297 - 14 - boxW;
+      const boxY = 4;
+
+      doc.setFillColor(255, 255, 255);
+      doc.roundedRect(boxX, boxY, boxW, boxH, 2, 2, "F");
+
+      const ratio = logo.width / logo.height;
+      let drawW = boxW - 4;
+      let drawH = drawW / ratio;
+      if (drawH > boxH - 3) {
+        drawH = boxH - 3;
+        drawW = drawH * ratio;
+      }
+      const drawX = boxX + (boxW - drawW) / 2;
+      const drawY = boxY + (boxH - drawH) / 2;
+      doc.addImage(logo.dataUrl, "PNG", drawX, drawY, drawW, drawH);
+    } catch (e) {}
+
+    const sumBono = filas.reduce((acc, r) => acc + (Number(r.valor_total_bono) || 0), 0);
+    const sumCopago = filas.reduce((acc, r) => acc + (Number(r.valor_copago_bono) || 0), 0);
+    const sumBoleta = filas.reduce((acc, r) => acc + (Number(r.valor_total_boleta) || 0), 0);
+
+    doc.setTextColor(30, 41, 59);
+    doc.setFontSize(9.5);
+    doc.setFont("helvetica", "bold");
+    doc.text(
+      `Registros: ${filas.length}   ·   Total Bonos: ${fmtCLP(sumBono)}   ·   Total Copago: ${fmtCLP(sumCopago)}   ·   Total Boletas: ${fmtCLP(sumBoleta)}`,
+      14,
+      33
+    );
+
+    doc.autoTable({
+      startY: 37,
+      head: [[
+        "SUCURSAL", "ADMINISTRATIVA", "FECHA", "N° INGRESO", "FINANCIADOR",
+        "N° FOLIO BONO", "TOTAL BONO", "COPAGO BONO", "N° BOLETA", "TOTAL BOLETA", "OBSERVACIONES"
+      ]],
+      body: filas.map((r) => [
+        r.sucursal,
+        r.administrativa,
+        r.fecha,
+        r.n_ingreso,
+        r.financiador,
+        r.n_folio_bono,
+        fmtCLP(r.valor_total_bono),
+        fmtCLP(r.valor_copago_bono),
+        r.n_boleta || "-",
+        fmtCLP(r.valor_total_boleta),
+        r.observaciones || "-"
+      ]),
+      foot: [[
+        "", "TOTALES", "", "", "", "",
+        fmtCLP(sumBono), fmtCLP(sumCopago), "", fmtCLP(sumBoleta), ""
+      ]],
+      theme: "grid",
+      styles: { fontSize: 8, cellPadding: 2, textColor: [30, 41, 59] },
+      headStyles: { fillColor: [29, 86, 143], textColor: [255, 255, 255], fontStyle: "bold" },
+      footStyles: { fillColor: [238, 244, 250], textColor: [29, 86, 143], fontStyle: "bold" },
+      alternateRowStyles: { fillColor: [248, 250, 252] },
+      columnStyles: {
+        6: { halign: "right" },
+        7: { halign: "right" },
+        9: { halign: "right" }
+      }
+    });
+
+    const sufijo = adminSel === "__TODAS__" ? "todas" : adminSel.toLowerCase().replace(/[^a-z0-9]+/gi, "_");
+    doc.save(`informe_bonos_${sufijo}.pdf`);
   }
 
   // --- CUADRATURA DE CAJA ---

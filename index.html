@@ -147,7 +147,19 @@
         <div class="grid">
           <div><label>FECHA</label><input type="date" id="bFecha" required /></div>
           <div><label>N° INGRESO</label><input type="text" id="bIngreso" required /></div>
-          <div><label>FINANCIADOR</label><input type="text" id="bFinanciador" required /></div>
+          <div>
+  <label>FINANCIADOR</label>
+  <select id="bFinanciador" required>
+    <option value="">Seleccione financiador...</option>
+    <option value="Fonasa">Fonasa</option>
+    <option value="Banmedica">Banmedica</option>
+    <option value="Colmena">Colmena</option>
+    <option value="Consalud">Consalud</option>
+    <option value="Nueva MasVida">Nueva MasVida</option>
+    <option value="Vida Tres">Vida Tres</option>
+    <option value="Particular">Particular</option>
+  </select>
+</div>
           <div><label>N° FOLIO BONO</label><input type="text" id="bFolio" required /></div>
           <div><label>VALOR TOTAL BONO</label><input type="number" step="0.01" id="bValBono" value="0" required /></div>
           <div><label>VALOR COPAGO BONO</label><input type="number" step="0.01" id="bValCopago" value="0" required /></div>

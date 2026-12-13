@@ -1053,7 +1053,100 @@
       currentY = doc.lastAutoTable.finalY + 7;
     });
 
-        doc.save(`informe_cuadratura_${sufAdmin}.pdf`);
+    if (currentY + 80 > 196) {
+      doc.addPage();
+      currentY = 14;
+    }
+
+    doc.setTextColor(29, 86, 143);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10.5);
+    doc.text(`Resumen del Período (${etiquetaRango}) y Efectivo a Entregar`, 14, currentY);
+
+    doc.autoTable({
+      startY: currentY + 3,
+      pageBreak: "avoid",
+      head: [["Concepto", ...medios.map(([, l]) => l), "Gran Total"]],
+      body: [[
+        "Total Período",
+        ...medios.map(([k]) => fmtCLP(totalRango[k])),
+        fmtCLP(totalRango.total)
+      ]],
+      theme: "grid",
+      styles: { fontSize: 8, cellPadding: 1.6, fontStyle: "bold" },
+      headStyles: { fillColor: [29, 86, 143], textColor: [255, 255, 255] },
+      columnStyles: {
+        1: { halign: "right" }, 2: { halign: "right" }, 3: { halign: "right" },
+        4: { halign: "right" }, 5: { halign: "right" }, 6: { halign: "right" }, 7: { halign: "right" }
+      }
+    });
+
+    const mitadArq = Math.ceil(arqueo.items.length / 2);
+    const izqArq = arqueo.items.slice(0, mitadArq).map((it) => [
+      `$${it.denom.toLocaleString("es-CL")}`,
+      String(it.cant),
+      fmtCLP(it.subtotal)
+    ]);
+    const derArq = arqueo.items.slice(mitadArq).map((it) => [
+      `$${it.denom.toLocaleString("es-CL")}`,
+      String(it.cant),
+      fmtCLP(it.subtotal)
+    ]);
+
+    const arqStartY = doc.lastAutoTable.finalY + 5;
+
+    doc.autoTable({
+      startY: arqStartY,
+      margin: { left: 14 },
+      tableWidth: 130,
+      pageBreak: "avoid",
+      head: [["Denom. (Monedas/Billetes)", "Cant.", "Subtotal"]],
+      body: izqArq,
+      theme: "grid",
+      styles: { fontSize: 7.8, cellPadding: 1.4 },
+      headStyles: { fillColor: [15, 118, 110], textColor: [255, 255, 255] },
+      columnStyles: { 1: { halign: "right" }, 2: { halign: "right" } }
+    });
+
+    const leftFinalY = doc.lastAutoTable.finalY;
+
+    doc.autoTable({
+      startY: arqStartY,
+      margin: { left: 153 },
+      tableWidth: 130,
+      pageBreak: "avoid",
+      head: [["Denom. (Billetes)", "Cant.", "Subtotal"]],
+      body: derArq,
+      foot: [
+        ["Total Efectivo a Entregar", "", fmtCLP(arqueo.totalContado)],
+        ["Diferencia vs. Efectivo", "", (arqueo.diferencia > 0 ? "+" : "") + fmtCLP(arqueo.diferencia)]
+      ],
+      theme: "grid",
+      styles: { fontSize: 7.8, cellPadding: 1.4 },
+      headStyles: { fillColor: [15, 118, 110], textColor: [255, 255, 255] },
+      footStyles: { fillColor: [240, 253, 250], textColor: [15, 118, 110], fontStyle: "bold" },
+      columnStyles: { 1: { halign: "right" }, 2: { halign: "right" } },
+      didParseCell: (data) => {
+        if (data.section === "foot" && data.column.index === 2) {
+          data.cell.styles.halign = "right";
+        }
+      }
+    });
+
+    const finalArqY = Math.max(leftFinalY, doc.lastAutoTable.finalY) + 4;
+    doc.setTextColor(30, 41, 59);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8.5);
+    doc.text(
+      `Efectivo Registrado Período: ${fmtCLP(totalRango.efectivo)}   |   Total Efectivo a Entregar: ${fmtCLP(arqueo.totalContado)}   |   Diferencia: ${(arqueo.diferencia > 0 ? "+" : "") + fmtCLP(arqueo.diferencia)}`,
+      14,
+      finalArqY
+    );
+
+    const sufAdmin = etiquetaAdmin === "Todas las Administrativas"
+      ? "todas"
+      : etiquetaAdmin.toLowerCase().replace(/[^a-z0-9]+/gi, "_");
+    doc.save(`informe_cuadratura_${sufAdmin}.pdf`);
   }
 
   // --- FINANZAS Y REPORTE MENSUAL ---

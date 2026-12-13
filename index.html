@@ -1053,61 +1053,7 @@
       currentY = doc.lastAutoTable.finalY + 7;
     });
 
-    if (currentY > 165) {
-      doc.addPage();
-      currentY = 16;
-    }
-
-    doc.setTextColor(29, 86, 143);
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(10.5);
-    doc.text(`Resumen del Período (${etiquetaRango}) y Efectivo a Entregar`, 14, currentY);
-
-    doc.autoTable({
-      startY: currentY + 3,
-      head: [["Concepto", ...medios.map(([, l]) => l), "Gran Total"]],
-      body: [[
-        "Total Período",
-        ...medios.map(([k]) => fmtCLP(totalRango[k])),
-        fmtCLP(totalRango.total)
-      ]],
-      theme: "grid",
-      styles: { fontSize: 8.5, cellPadding: 2, fontStyle: "bold" },
-      headStyles: { fillColor: [29, 86, 143], textColor: [255, 255, 255] },
-      columnStyles: { 1: { halign: "right" }, 2: { halign: "right" }, 3: { halign: "right" }, 4: { halign: "right" }, 5: { halign: "right" }, 6: { halign: "right" }, 7: { halign: "right" } }
-    });
-
-    const arqRows = arqueo.items.map((it) => [
-      `$${it.denom.toLocaleString("es-CL")}`,
-      String(it.cant),
-      fmtCLP(it.subtotal)
-    ]);
-
-    doc.autoTable({
-      startY: doc.lastAutoTable.finalY + 5,
-      head: [["Denominación", "Cantidad", "Subtotal"]],
-      body: arqRows,
-      foot: [
-        ["Total Efectivo a Entregar", "", fmtCLP(arqueo.totalContado)],
-        ["Diferencia vs. Efectivo Período", "", (arqueo.diferencia > 0 ? "+" : "") + fmtCLP(arqueo.diferencia)]
-      ],
-      theme: "grid",
-      tableWidth: 110,
-      styles: { fontSize: 8, cellPadding: 1.5 },
-      headStyles: { fillColor: [15, 118, 110], textColor: [255, 255, 255] },
-      footStyles: { fillColor: [240, 253, 250], textColor: [15, 118, 110], fontStyle: "bold" },
-      columnStyles: { 1: { halign: "right" }, 2: { halign: "right" } },
-      didParseCell: (data) => {
-        if (data.section === "foot" && data.column.index === 2) {
-          data.cell.styles.halign = "right";
-        }
-      }
-    });
-
-    const sufAdmin = etiquetaAdmin === "Todas las Administrativas"
-      ? "todas"
-      : etiquetaAdmin.toLowerCase().replace(/[^a-z0-9]+/gi, "_");
-    doc.save(`informe_cuadratura_${sufAdmin}.pdf`);
+        doc.save(`informe_cuadratura_${sufAdmin}.pdf`);
   }
 
   // --- FINANZAS Y REPORTE MENSUAL ---

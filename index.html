@@ -249,13 +249,20 @@
       <div id="cuadraturaMsg" class="msg"></div>
 
       <hr style="margin:20px 0; border:none; border-top:1px solid var(--border);" />
-      <h3>Informe por Rango de Días (Diario + Resumen Total del Rango)</h3>
+      <h3>Informe por Rango de Días (Diario + Resumen del Período + Arqueo)</h3>
       <div class="grid" style="align-items:end;">
+        <div>
+          <label for="filtroAdminCuadratura">Administrativa</label>
+          <select id="filtroAdminCuadratura">
+            <option value="__TODAS__">Todas las Administrativas</option>
+          </select>
+        </div>
         <div><label>Fecha Inicio</label><input type="date" id="rDesde" /></div>
         <div><label>Fecha Hasta</label><input type="date" id="rHasta" /></div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <button onclick="generarInformeCuadratura()">Visualizar Informe</button>
-          <button class="export" onclick="exportarCuadraturaCSV()">Exportar Informe</button>
+          <button type="button" onclick="generarInformeCuadratura()">Visualizar Informe</button>
+          <button type="button" class="export" onclick="exportarCuadraturaCSV()">Exportar Informe</button>
+          <button type="button" class="pdf-btn" onclick="exportarCuadraturaPDF()">Exportar PDF</button>
         </div>
       </div>
       <div id="cuadraturaReporteArea" style="margin-top:16px;"></div>
@@ -376,6 +383,10 @@
     if (filtroAdmin) {
       filtroAdmin.innerHTML = `<option value="__TODAS__">Todas las Administrativas</option>`;
     }
+    const filtroAdminCuad = document.getElementById("filtroAdminCuadratura");
+    if (filtroAdminCuad) {
+      filtroAdminCuad.innerHTML = `<option value="__TODAS__">Todas las Administrativas</option>`;
+    }
     const filtroFecha = document.getElementById("filtroFechaExport");
     if (filtroFecha) {
       filtroFecha.value = "";
@@ -451,6 +462,9 @@
     if (btnEl) btnEl.classList.add("active");
 
     if (idModulo === "modBonos") cargarBonos();
+    if (idModulo === "modCuadratura") {
+      db.from("cuadratura_caja").select("administrativa").then(({ data }) => poblarFiltroAdminCuadratura(data || []));
+    }
   }
 
   // --- BONOS ---
@@ -716,6 +730,53 @@
   }
 
   // --- CUADRATURA DE CAJA ---
+  const DENOMINACIONES_CLP = [5, 10, 50, 100, 500, 1000, 2000, 5000, 10000, 20000];
+
+  function poblarFiltroAdminCuadratura(filas) {
+    const sel = document.getElementById("filtroAdminCuadratura");
+    if (!sel) return;
+    const prev = sel.value;
+    const admins = [...new Set(
+      (filas || [])
+        .map((f) => (f.administrativa || "").trim())
+        .filter(Boolean)
+    )].sort((a, b) => a.localeCompare(b, "es"));
+
+    sel.innerHTML = `<option value="__TODAS__">Todas las Administrativas</option>` +
+      admins.map((a) => `<option value="${a.replace(/"/g, "&quot;")}">${a}</option>`).join("");
+
+    sel.value = [...sel.options].some((o) => o.value === prev) ? prev : "__TODAS__";
+  }
+
+  function obtenerArqueoActual() {
+    const totalEfectivoRango = Number(ultimoInformeCuadratura?.totalRango?.efectivo || 0);
+    let totalContado = 0;
+    const items = DENOMINACIONES_CLP.map((denom) => {
+      const cant = Math.max(0, Math.floor(Number(document.getElementById(`arqCant_${denom}`)?.value) || 0));
+      const subtotal = cant * denom;
+      totalContado += subtotal;
+      return { denom, cant, subtotal };
+    });
+    const diferencia = totalContado - totalEfectivoRango;
+    return { items, totalContado, totalEfectivoRango, diferencia };
+  }
+
+  function recalcularArqueoEfectivo() {
+    const { items, totalContado, diferencia } = obtenerArqueoActual();
+    items.forEach(({ denom, subtotal }) => {
+      const subCell = document.getElementById(`arqSub_${denom}`);
+      if (subCell) subCell.textContent = fmtCLP(subtotal);
+    });
+
+    const totalEntregarEl = document.getElementById("arqTotalEntregar");
+    const difEl = document.getElementById("arqDiferencia");
+    if (totalEntregarEl) totalEntregarEl.textContent = fmtCLP(totalContado);
+    if (difEl) {
+      difEl.textContent = (diferencia > 0 ? "+" : "") + fmtCLP(diferencia);
+      difEl.style.color = diferencia === 0 ? "var(--ok)" : "var(--err)";
+    }
+  }
+
   async function guardarCuadratura(e) {
     e.preventDefault();
     if (sesionActual.rol === "FINANZAS") return;
@@ -743,159 +804,310 @@
       msg.textContent = "Error al guardar cuadratura: " + error.message;
     } else {
       msg.style.color = "var(--ok)";
-msg.textContent = "Cuadratura guardada / actualizada.";
-document.getElementById("cAdmin").value = "";
-["mEfectivo", "mExcedente", "mBonoFisico", "mDebito", "mCopagoCero", "mTransferencia"].forEach((id) => {
-  document.getElementById(id).value = "0";
-});
+      msg.textContent = "Cuadratura guardada / actualizada.";
+      document.getElementById("cAdmin").value = "";
+      ["mEfectivo", "mExcedente", "mBonoFisico", "mDebito", "mCopagoCero", "mTransferencia"].forEach((id) => {
+        document.getElementById(id).value = "0";
+      });
+      db.from("cuadratura_caja").select("administrativa").then(({ data }) => poblarFiltroAdminCuadratura(data || []));
     }
   }
 
- const DENOMINACIONES_CLP = [5, 10, 50, 100, 500, 1000, 2000, 5000, 10000, 20000];
+  async function generarInformeCuadratura() {
+    const adminSel = document.getElementById("filtroAdminCuadratura")?.value || "__TODAS__";
+    const desde = document.getElementById("rDesde").value;
+    const hasta = document.getElementById("rHasta").value;
 
-function recalcularArqueoEfectivo() {
-  const totalEfectivoRango = Number(ultimoInformeCuadratura?.totalRango?.efectivo || 0);
-  let totalContado = 0;
+    let queryAll = db.from("cuadratura_caja").select("administrativa");
+    const { data: allAdmins } = await queryAll;
+    poblarFiltroAdminCuadratura(allAdmins || []);
+    const selEl = document.getElementById("filtroAdminCuadratura");
+    if (selEl && [...selEl.options].some((o) => o.value === adminSel)) {
+      selEl.value = adminSel;
+    }
 
-  DENOMINACIONES_CLP.forEach((denom) => {
-    const cantInput = document.getElementById(`arqCant_${denom}`);
-    const subCell = document.getElementById(`arqSub_${denom}`);
-    const cant = Math.max(0, Math.floor(Number(cantInput?.value) || 0));
-    const subtotal = cant * denom;
-    totalContado += subtotal;
-    if (subCell) subCell.textContent = fmtCLP(subtotal);
-  });
+    let query = db.from("cuadratura_caja").select("*").order("fecha", { ascending: true });
+    if (adminSel !== "__TODAS__") query = query.eq("administrativa", adminSel);
+    if (desde) query = query.gte("fecha", desde);
+    if (hasta) query = query.lte("fecha", hasta);
 
-  const totalEntregarEl = document.getElementById("arqTotalEntregar");
-  const difEl = document.getElementById("arqDiferencia");
-  if (totalEntregarEl) totalEntregarEl.textContent = fmtCLP(totalContado);
+    const { data, error } = await query;
+    const area = document.getElementById("cuadraturaReporteArea");
+    if (error) {
+      area.innerHTML = `<p style="color:var(--err)">Error: ${error.message}</p>`;
+      return;
+    }
+    const filas = data || [];
+    if (!filas.length) {
+      area.innerHTML = "<p>No hay datos de cuadratura para el filtro seleccionado.</p>";
+      ultimoInformeCuadratura = null;
+      return;
+    }
 
-  if (difEl) {
-    const dif = totalContado - totalEfectivoRango;
-    difEl.textContent = (dif > 0 ? "+" : "") + fmtCLP(dif);
-    difEl.style.color = dif === 0 ? "var(--ok)" : "var(--err)";
-  }
-}
+    const medios = [
+      ["efectivo", "Efectivo"],
+      ["excedente", "Excedente"],
+      ["bono_fisico", "Bono Físico"],
+      ["tarjeta_debito", "Tarjeta Débito"],
+      ["copago_cero", "Copago Cero"],
+      ["transferencia", "Transferencia"]
+    ];
 
-async function generarInformeCuadratura() {
-  const desde = document.getElementById("rDesde").value;
-  const hasta = document.getElementById("rHasta").value;
-  let query = db.from("cuadratura_caja").select("*").order("fecha", { ascending: true });
-  if (desde) query = query.gte("fecha", desde);
-  if (hasta) query = query.lte("fecha", hasta);
+    const porFecha = {};
+    const totalRango = { efectivo: 0, excedente: 0, bono_fisico: 0, tarjeta_debito: 0, copago_cero: 0, transferencia: 0, total: 0 };
 
-  const { data, error } = await query;
-  const area = document.getElementById("cuadraturaReporteArea");
-  if (error) {
-    area.innerHTML = `<p style="color:var(--err)">Error: ${error.message}</p>`;
-    return;
-  }
-  const filas = data || [];
-  if (!filas.length) {
-    area.innerHTML = "<p>No hay datos de cuadratura en el rango seleccionado.</p>";
-    ultimoInformeCuadratura = null;
-    return;
-  }
-
-  const medios = [
-    ["efectivo", "Efectivo"],
-    ["excedente", "Excedente"],
-    ["bono_fisico", "Bono Físico"],
-    ["tarjeta_debito", "Tarjeta Débito"],
-    ["copago_cero", "Copago Cero"],
-    ["transferencia", "Transferencia"]
-  ];
-
-  const porFecha = {};
-  const totalRango = { efectivo: 0, excedente: 0, bono_fisico: 0, tarjeta_debito: 0, copago_cero: 0, transferencia: 0, total: 0 };
-
-  filas.forEach((f) => {
-    if (!porFecha[f.fecha]) porFecha[f.fecha] = [];
-    porFecha[f.fecha].push(f);
-    medios.forEach(([k]) => {
-      const val = Number(f[k]) || 0;
-      totalRango[k] += val;
-      totalRango.total += val;
-    });
-  });
-
-  ultimoInformeCuadratura = { filas, porFecha, totalRango, medios, desde, hasta };
-
-  let html = "";
-  Object.keys(porFecha).sort().forEach((fecha) => {
-    const items = porFecha[fecha];
-    html += `<h4>Día: ${fecha}</h4><table><thead><tr><th>Sucursal</th><th>Administrativa / Caja</th>`;
-    medios.forEach(([, label]) => { html += `<th class="num">${label}</th>`; });
-    html += `<th class="num">Total Administrativa</th></tr></thead><tbody>`;
-
-    const diaTotales = { efectivo: 0, excedente: 0, bono_fisico: 0, tarjeta_debito: 0, copago_cero: 0, transferencia: 0, total: 0 };
-    items.forEach((it) => {
-      let totAdmin = 0;
-      html += `<tr><td>${it.sucursal}</td><td>${it.administrativa}</td>`;
+    filas.forEach((f) => {
+      if (!porFecha[f.fecha]) porFecha[f.fecha] = [];
+      porFecha[f.fecha].push(f);
       medios.forEach(([k]) => {
-        const v = Number(it[k]) || 0;
-        totAdmin += v;
-        diaTotales[k] += v;
-        html += `<td class="num">${fmtCLP(v)}</td>`;
+        const val = Number(f[k]) || 0;
+        totalRango[k] += val;
+        totalRango.total += val;
       });
-      diaTotales.total += totAdmin;
-      html += `<td class="num"><strong>${fmtCLP(totAdmin)}</strong></td></tr>`;
     });
 
-    html += `<tr class="total-row"><td colspan="2">Resumen Diario (${fecha})</td>`;
-    medios.forEach(([k]) => { html += `<td class="num">${fmtCLP(diaTotales[k])}</td>`; });
-    html += `<td class="num">${fmtCLP(diaTotales.total)}</td></tr></tbody></table>`;
-  });
+    ultimoInformeCuadratura = { filas, porFecha, totalRango, medios, adminSel, desde, hasta };
 
-  html += `<hr style="margin:24px 0; border:none; border-top:2px solid var(--border);" />`;
-  html += `<h3>Resumen por Período de Fecha Seleccionado (${desde || "Inicio"} a ${hasta || "Actual"})</h3>`;
-  html += `<table><thead><tr><th>Concepto</th>`;
-  medios.forEach(([, label]) => { html += `<th class="num">${label}</th>`; });
-  html += `<th class="num">Gran Total</th></tr></thead><tbody><tr class="total-row"><td>Total Período</td>`;
-  medios.forEach(([k]) => { html += `<td class="num">${fmtCLP(totalRango[k])}</td>`; });
-  html += `<td class="num">${fmtCLP(totalRango.total)}</td></tr></tbody></table>`;
+    let html = "";
+    Object.keys(porFecha).sort().forEach((fecha) => {
+      const items = porFecha[fecha];
+      html += `<h4>Día: ${fecha}</h4><table><thead><tr><th>Sucursal</th><th>Administrativa / Caja</th>`;
+      medios.forEach(([, label]) => { html += `<th class="num">${label}</th>`; });
+      html += `<th class="num">Total Administrativa</th></tr></thead><tbody>`;
 
-  html += `<h3 style="margin-top:22px;">Efectivo a Entregar por Denominación (Pesos)</h3>`;
-  html += `<p style="margin:4px 0 10px; color:var(--muted); font-size:13px;">Efectivo registrado en el período: <strong>${fmtCLP(totalRango.efectivo)}</strong></p>`;
-  html += `<table><thead><tr><th>Denominación</th><th class="num" style="width:140px;">Cantidad</th><th class="num">Subtotal</th></tr></thead><tbody>`;
+      const diaTotales = { efectivo: 0, excedente: 0, bono_fisico: 0, tarjeta_debito: 0, copago_cero: 0, transferencia: 0, total: 0 };
+      items.forEach((it) => {
+        let totAdmin = 0;
+        html += `<tr><td>${it.sucursal}</td><td>${it.administrativa}</td>`;
+        medios.forEach(([k]) => {
+          const v = Number(it[k]) || 0;
+          totAdmin += v;
+          diaTotales[k] += v;
+          html += `<td class="num">${fmtCLP(v)}</td>`;
+        });
+        diaTotales.total += totAdmin;
+        html += `<td class="num"><strong>${fmtCLP(totAdmin)}</strong></td></tr>`;
+      });
 
-  DENOMINACIONES_CLP.forEach((denom) => {
-    html += `
+      html += `<tr class="total-row"><td colspan="2">Resumen Diario (${fecha})</td>`;
+      medios.forEach(([k]) => { html += `<td class="num">${fmtCLP(diaTotales[k])}</td>`; });
+      html += `<td class="num">${fmtCLP(diaTotales.total)}</td></tr></tbody></table>`;
+    });
+
+    html += `<hr style="margin:20px 0; border:none; border-top:2px solid var(--border);" />`;
+    html += `<h3>Resumen por Período Seleccionado (${adminSel === "__TODAS__" ? "Todas" : adminSel} · ${desde || "Inicio"} a ${hasta || "Actual"})</h3>`;
+    html += `<table><thead><tr><th>Concepto</th>`;
+    medios.forEach(([, label]) => { html += `<th class="num">${label}</th>`; });
+    html += `<th class="num">Gran Total</th></tr></thead><tbody><tr class="total-row"><td>Total Período</td>`;
+    medios.forEach(([k]) => { html += `<td class="num">${fmtCLP(totalRango[k])}</td>`; });
+    html += `<td class="num">${fmtCLP(totalRango.total)}</td></tr></tbody></table>`;
+
+    const mitad = Math.ceil(DENOMINACIONES_CLP.length / 2);
+    const izq = DENOMINACIONES_CLP.slice(0, mitad);
+    const der = DENOMINACIONES_CLP.slice(mitad);
+
+    const renderMitad = (lista) => lista.map((denom) => `
       <tr>
-        <td><strong>$${denom.toLocaleString("es-CL")}</strong></td>
-        <td class="num"><input type="number" min="0" step="1" id="arqCant_${denom}" value="0" style="width:110px; text-align:right;" oninput="recalcularArqueoEfectivo()" /></td>
-        <td class="num" id="arqSub_${denom}">$0</td>
+        <td style="padding:5px 8px;"><strong>$${denom.toLocaleString("es-CL")}</strong></td>
+        <td class="num" style="padding:5px 8px;">
+          <input type="number" min="0" step="1" id="arqCant_${denom}" value="0"
+            style="width:82px; padding:4px 6px; font-size:13px; text-align:right;"
+            oninput="recalcularArqueoEfectivo()" />
+        </td>
+        <td class="num" id="arqSub_${denom}" style="padding:5px 8px;">$0</td>
       </tr>
-    `;
-  });
+    `).join("");
 
-  html += `
-    <tr class="total-row">
-      <td colspan="2">Total Efectivo a Entregar</td>
-      <td class="num" id="arqTotalEntregar">$0</td>
-    </tr>
-    <tr class="total-row">
-      <td colspan="2">Diferencia vs. Efectivo del Período</td>
-      <td class="num" id="arqDiferencia">${fmtCLP(-totalRango.efectivo)}</td>
-    </tr>
-  </tbody></table>`;
+    html += `<h3 style="margin-top:18px; margin-bottom:6px;">Efectivo a Entregar (Pesos) — Registrado: ${fmtCLP(totalRango.efectivo)}</h3>`;
+    html += `<div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap:14px;">`;
+    html += `<table><thead><tr><th>Denom.</th><th class="num">Cant.</th><th class="num">Subtotal</th></tr></thead><tbody>${renderMitad(izq)}</tbody></table>`;
+    html += `<table><thead><tr><th>Denom.</th><th class="num">Cant.</th><th class="num">Subtotal</th></tr></thead><tbody>${renderMitad(der)}</tbody></table>`;
+    html += `</div>`;
+    html += `<table style="margin-top:8px;"><tbody>
+      <tr class="total-row">
+        <td>Total Efectivo a Entregar</td>
+        <td class="num" id="arqTotalEntregar">$0</td>
+        <td>Diferencia vs. Efectivo Período</td>
+        <td class="num" id="arqDiferencia">${fmtCLP(-totalRango.efectivo)}</td>
+      </tr>
+    </tbody></table>`;
 
-  area.innerHTML = html;
-  recalcularArqueoEfectivo();
-}
+    area.innerHTML = html;
+    recalcularArqueoEfectivo();
+  }
+
   function exportarCuadraturaCSV() {
     if (!ultimoInformeCuadratura) {
       alert("Primero visualiza un informe de cuadratura.");
       return;
     }
-    const { filas, totalRango, medios } = ultimoInformeCuadratura;
+    const { filas, totalRango, medios, adminSel, desde, hasta } = ultimoInformeCuadratura;
+    const arqueo = obtenerArqueoActual();
     const headers = ["TIPO_FILA", "FECHA", "SUCURSAL", "ADMINISTRATIVA", ...medios.map(([, l]) => l), "TOTAL"];
     const rows = filas.map((f) => {
       const tot = medios.reduce((acc, [k]) => acc + (Number(f[k]) || 0), 0);
       return ["DETALLE_DIARIO", f.fecha, f.sucursal, f.administrativa, ...medios.map(([k]) => Number(f[k]) || 0), tot];
     });
-    rows.push(["RESUMEN_TOTAL_RANGO", "", "", "", ...medios.map(([k]) => totalRango[k]), totalRango.total]);
+    rows.push(["RESUMEN_PERIODO", `${desde || ""} a ${hasta || ""}`, "", adminSel || "TODAS", ...medios.map(([k]) => totalRango[k]), totalRango.total]);
+    arqueo.items.forEach((it) => {
+      if (it.cant > 0) {
+        rows.push(["EFECTIVO_A_ENTREGAR", "", "", `DENOM_${it.denom}_CANT_${it.cant}`, it.subtotal, "", "", "", "", "", it.subtotal]);
+      }
+    });
+    rows.push(["TOTAL_EFECTIVO_A_ENTREGAR", "", "", "", arqueo.totalContado, "", "", "", "", "", arqueo.totalContado]);
     descargarCSV("cuadratura_caja_bioclinic.csv", headers, rows);
+  }
+
+  async function exportarCuadraturaPDF() {
+    if (!ultimoInformeCuadratura) {
+      alert("Primero visualiza un informe de cuadratura.");
+      return;
+    }
+
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+    const { porFecha, totalRango, medios, adminSel, desde, hasta } = ultimoInformeCuadratura;
+    const arqueo = obtenerArqueoActual();
+    const etiquetaAdmin = adminSel && adminSel !== "__TODAS__" ? adminSel : "Todas las Administrativas";
+    const etiquetaRango = `${desde || "Inicio"} a ${hasta || "Actual"}`;
+
+    doc.setFillColor(29, 86, 143);
+    doc.rect(0, 0, 297, 26, "F");
+    doc.setTextColor(255, 255, 255);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(14);
+    doc.text("BIOCLINIC — INFORME DE CUADRATURA DE CAJA", 14, 11);
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9.5);
+    doc.text(`Administrativa: ${etiquetaAdmin}   |   Período: ${etiquetaRango}   |   Total Período: ${fmtCLP(totalRango.total)}`, 14, 18);
+    doc.text(`Emitido: ${new Date().toLocaleString("es-CL")}`, 14, 23.5);
+
+    try {
+      const logo = await cargarImagenComoDataURL("Logo_bioclinic.png");
+      const boxW = 34;
+      const boxH = 18;
+      const boxX = 297 - 14 - boxW;
+      const boxY = 4;
+
+      doc.setFillColor(255, 255, 255);
+      doc.roundedRect(boxX, boxY, boxW, boxH, 2, 2, "F");
+
+      const ratio = logo.width / logo.height;
+      let drawW = boxW - 4;
+      let drawH = drawW / ratio;
+      if (drawH > boxH - 3) {
+        drawH = boxH - 3;
+        drawW = drawH * ratio;
+      }
+      const drawX = boxX + (boxW - drawW) / 2;
+      const drawY = boxY + (boxH - drawH) / 2;
+      doc.addImage(logo.dataUrl, "PNG", drawX, drawY, drawW, drawH);
+    } catch (e) {}
+
+    let currentY = 32;
+
+    Object.keys(porFecha).sort().forEach((fecha) => {
+      const items = porFecha[fecha];
+      const diaTotales = { efectivo: 0, excedente: 0, bono_fisico: 0, tarjeta_debito: 0, copago_cero: 0, transferencia: 0, total: 0 };
+      const bodyRows = items.map((it) => {
+        let totAdmin = 0;
+        const vals = medios.map(([k]) => {
+          const v = Number(it[k]) || 0;
+          totAdmin += v;
+          diaTotales[k] += v;
+          return fmtCLP(v);
+        });
+        diaTotales.total += totAdmin;
+        return [it.sucursal, it.administrativa, ...vals, fmtCLP(totAdmin)];
+      });
+
+      const footRow = [
+        "", `Resumen Diario (${fecha})`,
+        ...medios.map(([k]) => fmtCLP(diaTotales[k])),
+        fmtCLP(diaTotales.total)
+      ];
+
+      doc.setTextColor(29, 86, 143);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(10);
+      doc.text(`Día: ${fecha}`, 14, currentY);
+
+      doc.autoTable({
+        startY: currentY + 2,
+        head: [["Sucursal", "Administrativa / Caja", ...medios.map(([, l]) => l), "Total Adm."]],
+        body: bodyRows,
+        foot: [footRow],
+        theme: "grid",
+        styles: { fontSize: 8, cellPadding: 1.8, textColor: [30, 41, 59] },
+        headStyles: { fillColor: [29, 86, 143], textColor: [255, 255, 255], fontStyle: "bold" },
+        footStyles: { fillColor: [238, 244, 250], textColor: [29, 86, 143], fontStyle: "bold" },
+        columnStyles: { 2: { halign: "right" }, 3: { halign: "right" }, 4: { halign: "right" }, 5: { halign: "right" }, 6: { halign: "right" }, 7: { halign: "right" }, 8: { halign: "right" } },
+        didParseCell: (data) => {
+          if (data.section === "foot" && data.column.index >= 2) {
+            data.cell.styles.halign = "right";
+          }
+        }
+      });
+
+      currentY = doc.lastAutoTable.finalY + 7;
+    });
+
+    if (currentY > 165) {
+      doc.addPage();
+      currentY = 16;
+    }
+
+    doc.setTextColor(29, 86, 143);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10.5);
+    doc.text(`Resumen del Período (${etiquetaRango}) y Efectivo a Entregar`, 14, currentY);
+
+    doc.autoTable({
+      startY: currentY + 3,
+      head: [["Concepto", ...medios.map(([, l]) => l), "Gran Total"]],
+      body: [[
+        "Total Período",
+        ...medios.map(([k]) => fmtCLP(totalRango[k])),
+        fmtCLP(totalRango.total)
+      ]],
+      theme: "grid",
+      styles: { fontSize: 8.5, cellPadding: 2, fontStyle: "bold" },
+      headStyles: { fillColor: [29, 86, 143], textColor: [255, 255, 255] },
+      columnStyles: { 1: { halign: "right" }, 2: { halign: "right" }, 3: { halign: "right" }, 4: { halign: "right" }, 5: { halign: "right" }, 6: { halign: "right" }, 7: { halign: "right" } }
+    });
+
+    const arqRows = arqueo.items.map((it) => [
+      `$${it.denom.toLocaleString("es-CL")}`,
+      String(it.cant),
+      fmtCLP(it.subtotal)
+    ]);
+
+    doc.autoTable({
+      startY: doc.lastAutoTable.finalY + 5,
+      head: [["Denominación", "Cantidad", "Subtotal"]],
+      body: arqRows,
+      foot: [
+        ["Total Efectivo a Entregar", "", fmtCLP(arqueo.totalContado)],
+        ["Diferencia vs. Efectivo Período", "", (arqueo.diferencia > 0 ? "+" : "") + fmtCLP(arqueo.diferencia)]
+      ],
+      theme: "grid",
+      tableWidth: 110,
+      styles: { fontSize: 8, cellPadding: 1.5 },
+      headStyles: { fillColor: [15, 118, 110], textColor: [255, 255, 255] },
+      footStyles: { fillColor: [240, 253, 250], textColor: [15, 118, 110], fontStyle: "bold" },
+      columnStyles: { 1: { halign: "right" }, 2: { halign: "right" } },
+      didParseCell: (data) => {
+        if (data.section === "foot" && data.column.index === 2) {
+          data.cell.styles.halign = "right";
+        }
+      }
+    });
+
+    const sufAdmin = etiquetaAdmin === "Todas las Administrativas"
+      ? "todas"
+      : etiquetaAdmin.toLowerCase().replace(/[^a-z0-9]+/gi, "_");
+    doc.save(`informe_cuadratura_${sufAdmin}.pdf`);
   }
 
   // --- FINANZAS Y REPORTE MENSUAL ---

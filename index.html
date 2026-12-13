@@ -77,6 +77,8 @@
     }
     button:hover { background: var(--primary-dark); }
     button.secondary { background: #475569; }
+    button.danger { background: var(--err); }
+    button.danger:hover { background: #991b1b; }
     button.export { background: #0f766e; }
     button.pdf-btn { background: #1d568f; }
     button:disabled { opacity: 0.5; cursor: not-allowed; }
@@ -208,7 +210,7 @@
               <th>SUCURSAL</th><th>ADMINISTRATIVA</th><th>FECHA</th><th>N° INGRESO</th>
               <th>FINANCIADOR</th><th>N° FOLIO BONO</th><th class="num">VALOR TOTAL BONO</th>
               <th class="num">VALOR COPAGO BONO</th><th>N° BOLETA</th><th class="num">VALOR TOTAL BOLETA</th>
-              <th>OBSERVACIONES</th>
+              <th>OBSERVACIONES</th><th>ACCIÓN</th>
             </tr>
           </thead>
           <tbody id="tablaBonosBody"></tbody>
@@ -356,6 +358,25 @@
       <div id="finanzasMsg" class="msg"></div>
 
       <hr style="margin:20px 0; border:none; border-top:1px solid var(--border);" />
+      <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px;">
+        <h3 style="margin:0;">Movimientos Registrados</h3>
+        <button type="button" class="secondary" onclick="cargarMovimientosFinanzas()">Actualizar movimientos</button>
+      </div>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Fecha</th><th>Centro de Costo</th><th>Cuenta</th><th>Tipo</th>
+              <th>Descripción / Categoría</th><th class="num">Total</th><th>Acción</th>
+            </tr>
+          </thead>
+          <tbody id="tablaMovimientosFinanzasBody">
+            <tr><td colspan="7" style="text-align:center; color:var(--muted);">Pulsa "Actualizar movimientos" para ver o eliminar registros.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <hr style="margin:20px 0; border:none; border-top:1px solid var(--border);" />
       <h3>Reporte Mensual por Centro de Costo y Cuenta</h3>
       <div class="grid" style="align-items:end;">
         <div>
@@ -417,6 +438,30 @@
     return selVal.trim();
   }
 
+  async function eliminarRegistroSupabase(tabla, id, etiquetaItem, onEliminado) {
+    if (!id) {
+      alert("No se encontró el identificador del registro para eliminar.");
+      return;
+    }
+
+    const ok = confirm(`¿Seguro que deseas eliminar este registro de ${etiquetaItem}? Esta acción borrará el dato en Supabase.`);
+    if (!ok) return;
+
+    const { error } = await db
+      .from(tabla)
+      .delete()
+      .eq("id", id);
+
+    if (error) {
+      alert("Error al eliminar en Supabase: " + error.message);
+      return;
+    }
+
+    if (typeof onEliminado === "function") {
+      await onEliminado();
+    }
+  }
+
   async function iniciarSesion() {
     const codigo = document.getElementById("loginCodigo").value.trim().toUpperCase();
     const pass = document.getElementById("loginPass").value;
@@ -468,6 +513,11 @@
       const el = document.getElementById(id);
       if (el) el.innerHTML = "";
     });
+
+    const tbodyMov = document.getElementById("tablaMovimientosFinanzasBody");
+    if (tbodyMov) {
+      tbodyMov.innerHTML = `<tr><td colspan="7" style="text-align:center; color:var(--muted);">Pulsa "Actualizar movimientos" para ver o eliminar registros.</td></tr>`;
+    }
 
     const filtroAdmin = document.getElementById("filtroAdminExport");
     if (filtroAdmin) {
@@ -555,6 +605,9 @@
     if (idModulo === "modCuadratura") {
       db.from("cuadratura_caja").select("administrativa").then(({ data }) => poblarFiltroAdminCuadratura(data || []));
     }
+    if (idModulo === "modFinanzas") {
+      cargarMovimientosFinanzas();
+    }
   }
 
   // --- BONOS ---
@@ -638,8 +691,10 @@
     const filas = obtenerBonosFiltrados();
     const tbody = document.getElementById("tablaBonosBody");
     if (!tbody) return;
+    const puedeBorrar = sesionActual?.rol !== "FINANZAS";
+
     if (!filas.length) {
-      tbody.innerHTML = `<tr><td colspan="11" style="text-align:center; color:var(--muted);">No hay registros para el filtro seleccionado.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="12" style="text-align:center; color:var(--muted);">No hay registros para el filtro seleccionado.</td></tr>`;
       return;
     }
 
@@ -656,8 +711,20 @@
         <td>${r.n_boleta || ""}</td>
         <td class="num">${fmtCLP(r.valor_total_boleta)}</td>
         <td>${r.observaciones || ""}</td>
+        <td>${puedeBorrar ? `<button type="button" class="danger" style="padding:4px 8px; font-size:12px;" onclick="eliminarBono(${r.id})">Eliminar</button>` : "-"}</td>
       </tr>
     `).join("");
+  }
+
+  async function eliminarBono(id) {
+    await eliminarRegistroSupabase("registro_bonos", id, "registro de bonos", async () => {
+      const msg = document.getElementById("bonosMsg");
+      if (msg) {
+        msg.style.color = "var(--ok)";
+        msg.textContent = "Bono eliminado de Supabase.";
+      }
+      await cargarBonos();
+    });
   }
 
   async function cargarBonos() {
@@ -903,6 +970,17 @@
     }
   }
 
+  async function eliminarCuadratura(id) {
+    await eliminarRegistroSupabase("cuadratura_caja", id, "cuadratura de caja", async () => {
+      const msg = document.getElementById("cuadraturaMsg");
+      if (msg) {
+        msg.style.color = "var(--ok)";
+        msg.textContent = "Cuadratura eliminada de Supabase.";
+      }
+      await generarInformeCuadratura();
+    });
+  }
+
   async function generarInformeCuadratura() {
     const adminSel = document.getElementById("filtroAdminCuadratura")?.value || "__TODAS__";
     const desde = document.getElementById("rDesde").value;
@@ -957,13 +1035,14 @@
     });
 
     ultimoInformeCuadratura = { filas, porFecha, totalRango, medios, adminSel, desde, hasta };
+    const puedeBorrar = sesionActual?.rol !== "FINANZAS";
 
     let html = "";
     Object.keys(porFecha).sort().forEach((fecha) => {
       const items = porFecha[fecha];
       html += `<h4>Día: ${fecha}</h4><table><thead><tr><th>Sucursal</th><th>Administrativa / Caja</th>`;
       medios.forEach(([, label]) => { html += `<th class="num">${label}</th>`; });
-      html += `<th class="num">Total Administrativa</th></tr></thead><tbody>`;
+      html += `<th class="num">Total Administrativa</th><th>Acción</th></tr></thead><tbody>`;
 
       const diaTotales = { efectivo: 0, excedente: 0, bono_fisico: 0, tarjeta_debito: 0, copago_cero: 0, transferencia: 0, total: 0 };
       items.forEach((it) => {
@@ -976,12 +1055,13 @@
           html += `<td class="num">${fmtCLP(v)}</td>`;
         });
         diaTotales.total += totAdmin;
-        html += `<td class="num"><strong>${fmtCLP(totAdmin)}</strong></td></tr>`;
+        html += `<td class="num"><strong>${fmtCLP(totAdmin)}</strong></td>`;
+        html += `<td>${puedeBorrar ? `<button type="button" class="danger" style="padding:4px 8px; font-size:12px;" onclick="eliminarCuadratura(${it.id})">Eliminar</button>` : "-"}</td></tr>`;
       });
 
       html += `<tr class="total-row"><td colspan="2">Resumen Diario (${fecha})</td>`;
       medios.forEach(([k]) => { html += `<td class="num">${fmtCLP(diaTotales[k])}</td>`; });
-      html += `<td class="num">${fmtCLP(diaTotales.total)}</td></tr></tbody></table>`;
+      html += `<td class="num">${fmtCLP(diaTotales.total)}</td><td></td></tr></tbody></table>`;
     });
 
     html += `<hr style="margin:20px 0; border:none; border-top:2px solid var(--border);" />`;
@@ -1267,7 +1347,59 @@
       document.getElementById("formFinanzas").reset();
       alternarCampoOtro("fCuenta", "fCuentaOtra");
       alternarCampoOtro("fCentro", "fCentroOtra");
+      await cargarMovimientosFinanzas();
     }
+  }
+
+  async function cargarMovimientosFinanzas() {
+    const { data, error } = await db
+      .from("movimientos_finanzas")
+      .select("*")
+      .order("fecha", { ascending: false })
+      .order("id", { ascending: false });
+
+    const tbody = document.getElementById("tablaMovimientosFinanzasBody");
+    if (!tbody) return;
+
+    if (error) {
+      tbody.innerHTML = `<tr><td colspan="7" style="color:var(--err);">Error: ${error.message}</td></tr>`;
+      return;
+    }
+
+    const filas = data || [];
+    if (!filas.length) {
+      tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:var(--muted);">No hay movimientos registrados.</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = filas.map((m) => {
+      const tot = Number(m.monto_total) || (Number(m.cantidad) || 1) * (Number(m.monto_unitario) || 0);
+      return `
+        <tr>
+          <td>${m.fecha || ""}</td>
+          <td>${m.centro_costo || ""}</td>
+          <td>${m.cuenta || ""}</td>
+          <td>${m.tipo || ""}</td>
+          <td>${m.descripcion || m.categoria || ""}</td>
+          <td class="num">${fmtCLP(tot)}</td>
+          <td><button type="button" class="danger" style="padding:4px 8px; font-size:12px;" onclick="eliminarMovimientoFinanzas(${m.id})">Eliminar</button></td>
+        </tr>
+      `;
+    }).join("");
+  }
+
+  async function eliminarMovimientoFinanzas(id) {
+    await eliminarRegistroSupabase("movimientos_finanzas", id, "movimiento financiero", async () => {
+      const msg = document.getElementById("finanzasMsg");
+      if (msg) {
+        msg.style.color = "var(--ok)";
+        msg.textContent = "Movimiento eliminado de Supabase.";
+      }
+      await cargarMovimientosFinanzas();
+      if (ultimoReporteFinanciero) {
+        await generarReporteMensual();
+      }
+    });
   }
 
   function construirEstructuraFinanciera(rows, mes, anio) {

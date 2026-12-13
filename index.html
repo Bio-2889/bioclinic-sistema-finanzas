@@ -275,7 +275,45 @@
       <form id="formFinanzas" onsubmit="guardarMovimiento(event)">
         <div class="grid">
           <div><label>Fecha</label><input type="date" id="fFecha" required /></div>
-          <div><label>Cuenta</label><input type="text" id="fCuenta" required /></div>
+          <div>
+            <label>Cuenta</label>
+            <select id="fCuenta" required onchange="alternarCampoOtro('fCuenta', 'fCuentaOtra')">
+              <option value="">Seleccione cuenta...</option>
+              <option value="Arriendos">Arriendos</option>
+              <option value="Boletas">Boletas</option>
+              <option value="Bono Financiador Banmedica">Bono Financiador Banmedica</option>
+              <option value="Bono Financiador Colmena">Bono Financiador Colmena</option>
+              <option value="Bono Financiador Consalud">Bono Financiador Consalud</option>
+              <option value="Bono Financiador Fonasa">Bono Financiador Fonasa</option>
+              <option value="Bono Financiador Nueva MasVida">Bono Financiador Nueva MasVida</option>
+              <option value="Bono Financiador Vida Tres">Bono Financiador Vida Tres</option>
+              <option value="Convenios">Convenios</option>
+              <option value="Despacho y Fletes">Despacho y Fletes</option>
+              <option value="Gastos Comunes">Gastos Comunes</option>
+              <option value="Gastos Financieros y Comisiones">Gastos Financieros y Comisiones</option>
+              <option value="Gastos Proveedores">Gastos Proveedores</option>
+              <option value="Gastos Varios">Gastos Varios</option>
+              <option value="Insumos Mensuales">Insumos Mensuales</option>
+              <option value="Mermas">Mermas</option>
+              <option value="Muestras Convenios">Muestras Convenios</option>
+              <option value="Multas e Intereses">Multas e Intereses</option>
+              <option value="Patente Comercial">Patente Comercial</option>
+              <option value="Publicidad">Publicidad</option>
+              <option value="Reas">Reas</option>
+              <option value="Reclutamiento">Reclutamiento</option>
+              <option value="Seguros">Seguros</option>
+              <option value="Servicios a Terceros">Servicios a Terceros</option>
+              <option value="Servicios Computacionales">Servicios Computacionales</option>
+              <option value="Servicios de Mantencion">Servicios de Mantencion</option>
+              <option value="Servicios Honorarios">Servicios Honorarios</option>
+              <option value="Servicios Notariales">Servicios Notariales</option>
+              <option value="SubArriendo">SubArriendo</option>
+              <option value="Sueldos">Sueldos</option>
+              <option value="Telefonia e Internet">Telefonia e Internet</option>
+              <option value="__OTRA__">Otra (escribir...)</option>
+            </select>
+            <input type="text" id="fCuentaOtra" class="hidden" placeholder="Especificar cuenta..." style="margin-top:6px;" />
+          </div>
           <div>
             <label>Tipo</label>
             <select id="fTipo" required>
@@ -283,7 +321,27 @@
               <option value="egreso">Egreso</option>
             </select>
           </div>
-          <div><label>Centro de Costo</label><input type="text" id="fCentro" required /></div>
+          <div>
+            <label>Centro de Costo</label>
+            <select id="fCentro" required onchange="alternarCampoOtro('fCentro', 'fCentroOtra')">
+              <option value="">Seleccione centro de costo...</option>
+              <option value="ADMINISTRACION">ADMINISTRACION</option>
+              <option value="LABORATORIO">LABORATORIO</option>
+              <option value="PENINSULA">PENINSULA</option>
+              <option value="BIOSUR">BIOSUR</option>
+              <option value="ALTOBIO">ALTOBIO</option>
+              <option value="BIOPRAT">BIOPRAT</option>
+              <option value="ALTOBIOSUR">ALTOBIOSUR</option>
+              <option value="AGUAMARINA">AGUAMARINA</option>
+              <option value="KUNAMASTA">KUNAMASTA</option>
+              <option value="CORMUDESI">CORMUDESI</option>
+              <option value="MAHO">MAHO</option>
+              <option value="MUTUAL">MUTUAL</option>
+              <option value="SODEXO">SODEXO</option>
+              <option value="__OTRO__">Otro (escribir...)</option>
+            </select>
+            <input type="text" id="fCentroOtra" class="hidden" placeholder="Especificar centro de costo..." style="margin-top:6px;" />
+          </div>
           <div><label>Categoría</label><input type="text" id="fCategoria" /></div>
           <div><label>Descripción</label><input type="text" id="fDescripcion" /></div>
           <div><label>Cantidad</label><input type="number" step="0.01" id="fCantidad" value="1" required /></div>
@@ -330,6 +388,24 @@
 
   const fmtCLP = (n) => "$" + (Number(n) || 0).toLocaleString("es-CL");
 
+  function alternarCampoOtro(selectId, inputId) {
+    const sel = document.getElementById(selectId);
+    const inp = document.getElementById(inputId);
+    if (!sel || !inp) return;
+    const esOtra = sel.value === "__OTRA__" || sel.value === "__OTRO__";
+    inp.classList.toggle("hidden", !esOtra);
+    inp.required = esOtra;
+    if (!esOtra) inp.value = "";
+  }
+
+  function obtenerValorDesplegableOpcional(selectId, inputId) {
+    const selVal = document.getElementById(selectId)?.value || "";
+    if (selVal === "__OTRA__" || selVal === "__OTRO__") {
+      return (document.getElementById(inputId)?.value || "").trim();
+    }
+    return selVal.trim();
+  }
+
   async function iniciarSesion() {
     const codigo = document.getElementById("loginCodigo").value.trim().toUpperCase();
     const pass = document.getElementById("loginPass").value;
@@ -368,6 +444,8 @@
       const el = document.getElementById(id);
       if (el) el.reset();
     });
+    alternarCampoOtro("fCuenta", "fCuentaOtra");
+    alternarCampoOtro("fCentro", "fCentroOtra");
 
     ["bonosMsg", "cuadraturaMsg", "finanzasMsg", "loginMsg"].forEach((id) => {
       const el = document.getElementById(id);
@@ -1152,11 +1230,14 @@
   // --- FINANZAS Y REPORTE MENSUAL ---
   async function guardarMovimiento(e) {
     e.preventDefault();
+    const cuentaVal = obtenerValorDesplegableOpcional("fCuenta", "fCuentaOtra");
+    const centroVal = obtenerValorDesplegableOpcional("fCentro", "fCentroOtra");
+
     const payload = {
       fecha: document.getElementById("fFecha").value,
-      cuenta: document.getElementById("fCuenta").value.trim(),
+      cuenta: cuentaVal,
       tipo: document.getElementById("fTipo").value,
-      centro_costo: document.getElementById("fCentro").value.trim(),
+      centro_costo: centroVal,
       categoria: document.getElementById("fCategoria").value.trim(),
       descripcion: document.getElementById("fDescripcion").value.trim(),
       cantidad: Number(document.getElementById("fCantidad").value) || 1,
@@ -1172,6 +1253,8 @@
       msg.style.color = "var(--ok)";
       msg.textContent = "Movimiento guardado correctamente.";
       document.getElementById("formFinanzas").reset();
+      alternarCampoOtro("fCuenta", "fCuentaOtra");
+      alternarCampoOtro("fCentro", "fCentroOtra");
     }
   }
 

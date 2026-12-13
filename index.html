@@ -87,7 +87,9 @@
     th, td { border: 1px solid var(--border); padding: 7px 8px; text-align: left; }
     th { background: #eef4fa; color: var(--primary); }
     .num { text-align: right; font-variant-numeric: tabular-nums; }
+    .neg { color: var(--err); }
     .total-row { background: #f1f5f9; font-weight: bold; }
+    .centro-hdr-row { background: #e6eff8; font-weight: bold; color: var(--primary-dark); }
     .msg { margin-top: 10px; font-size: 13px; font-weight: bold; }
     .hidden { display: none; }
     .badge { background: rgba(255,255,255,0.2); padding: 4px 10px; border-radius: 12px; font-size: 12px; }
@@ -354,7 +356,7 @@
       <div id="finanzasMsg" class="msg"></div>
 
       <hr style="margin:20px 0; border:none; border-top:1px solid var(--border);" />
-      <h3>Reporte Mensual por Centro de Costo</h3>
+      <h3>Reporte Mensual por Centro de Costo y Cuenta</h3>
       <div class="grid" style="align-items:end;">
         <div>
           <label>Mes</label>
@@ -368,7 +370,10 @@
           </select>
         </div>
         <div><label>Año</label><input type="number" id="repAnio" value="2026" /></div>
-        <div><button onclick="generarReporteMensual()">Generar Reporte Mensual</button></div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" onclick="generarReporteMensual()">Generar Reporte Mensual</button>
+          <button type="button" class="pdf-btn" onclick="exportarReporteFinancieroPDF()">Exportar PDF</button>
+        </div>
       </div>
       <div id="reporteMensualArea" style="margin-top:14px;"></div>
     </section>
@@ -385,8 +390,13 @@
   let sesionActual = null;
   let cacheBonos = [];
   let ultimoInformeCuadratura = null;
+  let ultimoReporteFinanciero = null;
 
   const fmtCLP = (n) => "$" + (Number(n) || 0).toLocaleString("es-CL");
+  const fmtResultadoCLP = (n) => {
+    const val = Number(n) || 0;
+    return val < 0 ? `(${fmtCLP(Math.abs(val))})` : fmtCLP(val);
+  };
 
   function alternarCampoOtro(selectId, inputId) {
     const sel = document.getElementById(selectId);
@@ -439,6 +449,7 @@
     sesionActual = null;
     cacheBonos = [];
     ultimoInformeCuadratura = null;
+    ultimoReporteFinanciero = null;
 
     ["formBonos", "formCuadratura", "formFinanzas"].forEach((id) => {
       const el = document.getElementById(id);
@@ -1258,6 +1269,72 @@
     }
   }
 
+  function construirEstructuraFinanciera(rows, mes, anio) {
+    const centrosMap = {};
+    let totalIngresos = 0;
+    let totalEgresos = 0;
+
+    (rows || []).forEach((m) => {
+      if (!m.fecha) return;
+      const [aStr, mStr] = String(m.fecha).split("-");
+      if (Number(mStr) === mes && Number(aStr) === anio) {
+        const centro = (m.centro_costo || "General").trim() || "General";
+        const cuenta = (m.cuenta || "Sin Cuenta").trim() || "Sin Cuenta";
+        const tot = Number(m.monto_total) || (Number(m.cantidad) || 1) * (Number(m.monto_unitario) || 0);
+
+        if (!centrosMap[centro]) {
+          centrosMap[centro] = {
+            centro,
+            ingresos: 0,
+            egresos: 0,
+            neto: 0,
+            cuentas: {}
+          };
+        }
+        if (!centrosMap[centro].cuentas[cuenta]) {
+          centrosMap[centro].cuentas[cuenta] = {
+            cuenta,
+            ingresos: 0,
+            egresos: 0,
+            neto: 0
+          };
+        }
+
+        if (m.tipo === "ingreso") {
+          centrosMap[centro].ingresos += tot;
+          centrosMap[centro].cuentas[cuenta].ingresos += tot;
+          totalIngresos += tot;
+        } else if (m.tipo === "egreso") {
+          centrosMap[centro].egresos += tot;
+          centrosMap[centro].cuentas[cuenta].egresos += tot;
+          totalEgresos += tot;
+        }
+      }
+    });
+
+    const centrosOrdenados = Object.values(centrosMap)
+      .map((c) => {
+        const cuentasLista = Object.values(c.cuentas)
+          .map((ct) => ({ ...ct, neto: ct.ingresos - ct.egresos }))
+          .sort((a, b) => a.cuenta.localeCompare(b.cuenta, "es"));
+        return {
+          ...c,
+          neto: c.ingresos - c.egresos,
+          cuentasLista
+        };
+      })
+      .sort((a, b) => a.centro.localeCompare(b.centro, "es"));
+
+    return {
+      mes,
+      anio,
+      centros: centrosOrdenados,
+      totalIngresos,
+      totalEgresos,
+      resultadoNeto: totalIngresos - totalEgresos
+    };
+  }
+
   async function generarReporteMensual() {
     const mes = Number(document.getElementById("repMes").value);
     const anio = Number(document.getElementById("repAnio").value);
@@ -1268,33 +1345,388 @@
       return;
     }
 
-    const resumen = {};
-    (data || []).forEach((m) => {
-      if (!m.fecha) return;
-      const [aStr, mStr] = String(m.fecha).split("-");
-      if (Number(mStr) === mes && Number(aStr) === anio) {
-        const centro = (m.centro_costo || "General").trim();
-        if (!resumen[centro]) resumen[centro] = { ing: 0, egr: 0 };
-        const tot = Number(m.monto_total) || (Number(m.cantidad) || 1) * (Number(m.monto_unitario) || 0);
-        if (m.tipo === "ingreso") resumen[centro].ing += tot;
-        if (m.tipo === "egreso") resumen[centro].egr += tot;
-      }
-    });
+    const rep = construirEstructuraFinanciera(data || [], mes, anio);
+    ultimoReporteFinanciero = rep;
 
-    const centros = Object.keys(resumen);
-    if (!centros.length) {
+    if (!rep.centros.length) {
       area.innerHTML = `<p>Sin movimientos para ${mes}/${anio}.</p>`;
       return;
     }
 
-    let html = `<table><thead><tr><th>Centro de Costo</th><th class="num">Ingresos</th><th class="num">Egresos</th><th class="num">Resultado Neto</th></tr></thead><tbody>`;
-    centros.forEach((c) => {
-      const neto = resumen[c].ing - resumen[c].egr;
-      html += `<tr><td><strong>${c}</strong></td><td class="num">${fmtCLP(resumen[c].ing)}</td><td class="num">${fmtCLP(resumen[c].egr)}</td><td class="num"><strong>${fmtCLP(neto)}</strong></td></tr>`;
+    let html = `
+      <table>
+        <thead>
+          <tr>
+            <th>Centro de Costo / Cuenta</th>
+            <th class="num">Ingresos ($)</th>
+            <th class="num">Egresos ($)</th>
+            <th class="num">Resultado Neto</th>
+          </tr>
+        </thead>
+        <tbody>
+    `;
+
+    rep.centros.forEach((c) => {
+      html += `
+        <tr class="centro-hdr-row">
+          <td>${c.centro}</td>
+          <td class="num">${fmtCLP(c.ingresos)}</td>
+          <td class="num">${fmtCLP(c.egresos)}</td>
+          <td class="num ${c.neto < 0 ? "neg" : ""}">${fmtResultadoCLP(c.neto)}</td>
+        </tr>
+      `;
+      c.cuentasLista.forEach((ct) => {
+        html += `
+          <tr>
+            <td style="padding-left:22px;">└─ ${ct.cuenta}</td>
+            <td class="num">${fmtCLP(ct.ingresos)}</td>
+            <td class="num">${fmtCLP(ct.egresos)}</td>
+            <td class="num ${ct.neto < 0 ? "neg" : ""}">${fmtResultadoCLP(ct.neto)}</td>
+          </tr>
+        `;
+      });
     });
-    html += `</tbody></table>`;
+
+    html += `
+        <tr class="total-row">
+          <td>TOTAL GENERAL (${mes}/${anio})</td>
+          <td class="num">${fmtCLP(rep.totalIngresos)}</td>
+          <td class="num">${fmtCLP(rep.totalEgresos)}</td>
+          <td class="num ${rep.resultadoNeto < 0 ? "neg" : ""}">${fmtResultadoCLP(rep.resultadoNeto)}</td>
+        </tr>
+      </tbody></table>
+    `;
     area.innerHTML = html;
   }
+
+  function renderGraficoResultadoNetoCanvas(centros) {
+    const canvas = document.createElement("canvas");
+    canvas.width = 920;
+    canvas.height = 460;
+    const ctx = canvas.getContext("2d");
+
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.strokeStyle = "#cbd5e1";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(8, 8, canvas.width - 16, canvas.height - 16);
+
+    ctx.fillStyle = "#475569";
+    ctx.font = "bold 20px Arial";
+    ctx.fillText("Resultado Neto: Ganancias (+) vs Pérdidas (-)", 26, 40);
+
+    // Leyenda
+    ctx.fillStyle = "#ef4444";
+    ctx.fillRect(420, 56, 14, 14);
+    ctx.fillStyle = "#16a34a";
+    ctx.fillRect(450, 56, 14, 14);
+
+    const valores = centros.map((c) => Number(c.neto) || 0);
+    const maxPos = Math.max(0, ...valores);
+    const minNeg = Math.min(0, ...valores);
+    const rangoAbs = Math.max(maxPos, Math.abs(minNeg), 1000);
+
+    const plotLeft = 145;
+    const plotRight = canvas.width - 36;
+    const plotTop = 90;
+    const plotBottom = canvas.height - 95;
+    const plotH = plotBottom - plotTop;
+    const plotW = plotRight - plotLeft;
+
+    const zeroY = maxPos > 0 && minNeg < 0
+      ? plotTop + (maxPos / (maxPos + Math.abs(minNeg))) * plotH
+      : (minNeg < 0 ? plotTop + 25 : plotBottom - 10);
+
+    ctx.strokeStyle = "#e2e8f0";
+    ctx.lineWidth = 1;
+    ctx.font = "12px Arial";
+    ctx.fillStyle = "#64748b";
+    ctx.textAlign = "right";
+
+    const pasos = 4;
+    for (let i = -pasos; i <= pasos; i++) {
+      const frac = i / pasos;
+      const y = zeroY - frac * (plotH * 0.42);
+      if (y >= plotTop - 5 && y <= plotBottom + 5) {
+        ctx.beginPath();
+        ctx.moveTo(plotLeft, y);
+        ctx.lineTo(plotRight, y);
+        ctx.stroke();
+        const valTick = frac * rangoAbs;
+        ctx.fillText(fmtResultadoCLP(Math.round(valTick)), plotLeft - 10, y + 4);
+      }
+    }
+
+    ctx.strokeStyle = "#475569";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(plotLeft, zeroY);
+    ctx.lineTo(plotRight, zeroY);
+    ctx.stroke();
+
+    const n = Math.max(centros.length, 1);
+    const slotW = plotW / n;
+    const barW = Math.min(46, Math.max(18, slotW * 0.55));
+
+    centros.forEach((c, idx) => {
+      const val = Number(c.neto) || 0;
+      const cx = plotLeft + idx * slotW + slotW / 2;
+      const barH = (Math.abs(val) / rangoAbs) * (plotH * 0.42);
+
+      ctx.fillStyle = val >= 0 ? "#16a34a" : "#ef4444";
+      if (val >= 0) {
+        ctx.fillRect(cx - barW / 2, zeroY - barH, barW, barH);
+      } else {
+        ctx.fillRect(cx - barW / 2, zeroY, barW, barH);
+      }
+
+      ctx.save();
+      ctx.translate(cx, plotBottom + 12);
+      ctx.rotate(-0.45);
+      ctx.fillStyle = "#334155";
+      ctx.font = "12px Arial";
+      ctx.textAlign = "right";
+      ctx.fillText(String(c.centro).slice(0, 14), 0, 0);
+      ctx.restore();
+    });
+
+    ctx.save();
+    ctx.translate(26, (plotTop + plotBottom) / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillStyle = "#334155";
+    ctx.font = "bold 13px Arial";
+    ctx.textAlign = "center";
+    ctx.fillText("Monto ($)", 0, 0);
+    ctx.restore();
+
+    return canvas.toDataURL("image/png");
+  }
+
+  function renderGraficoEgresosPieCanvas(centros) {
+    const canvas = document.createElement("canvas");
+    canvas.width = 920;
+    canvas.height = 440;
+    const ctx = canvas.getContext("2d");
+
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.strokeStyle = "#cbd5e1";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(8, 8, canvas.width - 16, canvas.height - 16);
+
+    ctx.fillStyle = "#475569";
+    ctx.font = "bold 20px Arial";
+    ctx.fillText("Distribución % de Egresos Totales por Centro", 26, 40);
+
+    const conEgresos = centros.filter((c) => (Number(c.egresos) || 0) > 0);
+    const totalEgr = conEgresos.reduce((acc, c) => acc + (Number(c.egresos) || 0), 0);
+
+    if (!conEgresos.length || totalEgr <= 0) {
+      ctx.fillStyle = "#64748b";
+      ctx.font = "16px Arial";
+      ctx.fillText("Sin egresos registrados en el período.", 280, 220);
+      return canvas.toDataURL("image/png");
+    }
+
+    const paleta = [
+      "#ef4444", "#f59e0b", "#16a34a", "#f97316", "#06b6d4",
+      "#f87171", "#facc15", "#3b82f6", "#8b5cf6", "#10b981"
+    ];
+
+    const cx = 450;
+    const cy = 245;
+    const rx = 165;
+    const ry = 115;
+    const depth3D = 24;
+
+    // Extrusión 3D inferior
+    let angIni = 0;
+    conEgresos.forEach((c, idx) => {
+      const frac = (Number(c.egresos) || 0) / totalEgr;
+      const angFin = angIni + frac * Math.PI * 2;
+      ctx.fillStyle = paleta[idx % paleta.length];
+      ctx.filter = "brightness(0.75)";
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + depth3D, rx, ry, 0, angIni, angFin);
+      ctx.lineTo(cx + rx * Math.cos(angFin), cy + ry * Math.sin(angFin));
+      ctx.ellipse(cx, cy, rx, ry, 0, angFin, angIni, true);
+      ctx.closePath();
+      ctx.fill();
+      ctx.filter = "none";
+      angIni = angFin;
+    });
+
+    // Cara superior torta
+    angIni = 0;
+    conEgresos.forEach((c, idx) => {
+      const frac = (Number(c.egresos) || 0) / totalEgr;
+      const angFin = angIni + frac * Math.PI * 2;
+      const color = paleta[idx % paleta.length];
+
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.ellipse(cx, cy, rx, ry, 0, angIni, angFin);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      const angMid = (angIni + angFin) / 2;
+      const pct = (frac * 100).toFixed(1) + "%";
+      if (frac >= 0.04) {
+        const px = cx + Math.cos(angMid) * (rx + 36);
+        const py = cy + Math.sin(angMid) * (ry + 28);
+        const esDerecha = Math.cos(angMid) >= 0;
+        const labelX = esDerecha ? canvas.width - 24 : 24;
+
+        ctx.strokeStyle = "#94a3b8";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(angMid) * rx * 0.85, cy + Math.sin(angMid) * ry * 0.85);
+        ctx.lineTo(px, py);
+        ctx.lineTo(labelX, py);
+        ctx.stroke();
+
+        ctx.fillStyle = "#334155";
+        ctx.font = "bold 13px Arial";
+        ctx.textAlign = esDerecha ? "right" : "left";
+        ctx.fillText(String(c.centro), labelX, py - 14);
+        ctx.fillStyle = "#64748b";
+        ctx.font = "12px Arial";
+        ctx.fillText(pct, labelX, py + 2);
+      }
+
+      angIni = angFin;
+    });
+
+    return canvas.toDataURL("image/png");
+  }
+
+  async function exportarReporteFinancieroPDF() {
+    const mes = Number(document.getElementById("repMes").value);
+    const anio = Number(document.getElementById("repAnio").value);
+
+    if (!ultimoReporteFinanciero || ultimoReporteFinanciero.mes !== mes || ultimoReporteFinanciero.anio !== anio) {
+      await generarReporteMensual();
+    }
+
+    const rep = ultimoReporteFinanciero;
+    if (!rep || !rep.centros.length) {
+      alert(`No hay movimientos financieros para ${mes}/${anio}.`);
+      return;
+    }
+
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+
+    // Encabezado BIOCLINIC
+    doc.setFillColor(29, 86, 143);
+    doc.rect(0, 0, 297, 25, "F");
+    doc.setTextColor(255, 255, 255);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(13.5);
+    doc.text(`BIOCLINIC - REPORTE FINANCIERO ${mes}/${anio}`, 14, 11);
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9);
+    doc.text(
+      `Ingresos: ${fmtCLP(rep.totalIngresos)}   |   Egresos: ${fmtCLP(rep.totalEgresos)}   |   Resultado Neto: ${fmtResultadoCLP(rep.resultadoNeto)}`,
+      14,
+      17.5
+    );
+    doc.text(`Emitido: ${new Date().toLocaleString("es-CL")}`, 14, 22.5);
+
+    try {
+      const logo = await cargarImagenComoDataURL("Logo_bioclinic.png");
+      const boxW = 34;
+      const boxH = 17;
+      const boxX = 297 - 14 - boxW;
+      const boxY = 4;
+
+      doc.setFillColor(255, 255, 255);
+      doc.roundedRect(boxX, boxY, boxW, boxH, 2, 2, "F");
+
+      const ratio = logo.width / logo.height;
+      let drawW = boxW - 4;
+      let drawH = drawW / ratio;
+      if (drawH > boxH - 3) {
+        drawH = boxH - 3;
+        drawW = drawH * ratio;
+      }
+      doc.addImage(logo.dataUrl, "PNG", boxX + (boxW - drawW) / 2, boxY + (boxH - drawH) / 2, drawW, drawH);
+    } catch (e) {}
+
+    // Tabla izquierda (Centro de Costo / Cuenta) + Gráficos a la derecha
+    const tablaRows = [];
+    rep.centros.forEach((c) => {
+      tablaRows.push({
+        esCentro: true,
+        rawNeto: c.neto,
+        cells: [c.centro, fmtCLP(c.ingresos), fmtCLP(c.egresos), fmtResultadoCLP(c.neto)]
+      });
+      c.cuentasLista.forEach((ct) => {
+        tablaRows.push({
+          esCentro: false,
+          rawNeto: ct.neto,
+          cells: [`  └─ ${ct.cuenta}`, fmtCLP(ct.ingresos), fmtCLP(ct.egresos), fmtResultadoCLP(ct.neto)]
+        });
+      });
+    });
+
+    const graficoBarrasUrl = renderGraficoResultadoNetoCanvas(rep.centros);
+    const graficoTortaUrl = renderGraficoEgresosPieCanvas(rep.centros);
+
+    doc.autoTable({
+      startY: 30,
+      margin: { left: 14, right: 132 },
+      tableWidth: 151,
+      head: [["Centro de Costo / Cuenta", "Ingresos ($)", "Egresos ($)", "Resultado Neto"]],
+      body: tablaRows.map((r) => r.cells),
+      foot: [["TOTAL GENERAL", fmtCLP(rep.totalIngresos), fmtCLP(rep.totalEgresos), fmtResultadoCLP(rep.resultadoNeto)]],
+      theme: "grid",
+      styles: { fontSize: 7.4, cellPadding: 1.5, textColor: [30, 41, 59] },
+      headStyles: { fillColor: [29, 86, 143], textColor: [255, 255, 255], fontStyle: "bold" },
+      footStyles: { fillColor: [238, 244, 250], textColor: [29, 86, 143], fontStyle: "bold" },
+      columnStyles: {
+        1: { halign: "right" },
+        2: { halign: "right" },
+        3: { halign: "right" }
+      },
+      didParseCell: (data) => {
+        const filaInfo = tablaRows[data.row.index];
+        if (data.section === "body" && filaInfo) {
+          if (filaInfo.esCentro) {
+            data.cell.styles.fillColor = [230, 239, 248];
+            data.cell.styles.fontStyle = "bold";
+            data.cell.styles.textColor = [20, 61, 102];
+          }
+          if (data.column.index === 3 && filaInfo.rawNeto < 0) {
+            data.cell.styles.textColor = [185, 28, 28];
+          }
+        }
+        if (data.section === "foot" && data.column.index >= 1) {
+          data.cell.styles.halign = "right";
+          if (data.column.index === 3 && rep.resultadoNeto < 0) {
+            data.cell.styles.textColor = [185, 28, 28];
+          }
+        }
+      },
+      didDrawPage: (data) => {
+        // Colocar gráficos en la columna derecha de cada página
+        const chartX = 171;
+        const chartW = 112;
+        doc.addImage(graficoBarrasUrl, "PNG", chartX, 30, chartW, 68);
+        doc.addImage(graficoTortaUrl, "PNG", chartX, 104, chartW, 68);
+      }
+    });
+
+    doc.save(`reporte_financiero_${mes}_${anio}.pdf`);
+  }
+
+  // --- FINANZAS Y REPORTE MENSUAL ---
+  async function generarReporteMensualSimpleLegacy() {}
 
   function descargarCSV(filename, headers, rows) {
     const escape = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;

@@ -175,21 +175,30 @@
       </form>
       <div id="bonosMsg" class="msg"></div>
 
-      <hr style="margin:20px 0; border:none; border-top:1px solid var(--border);" />
-      <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-end; gap:12px;">
-        <div>
-          <h3 style="margin-bottom:8px;">Registros y Exportación</h3>
-          <label for="filtroAdminExport">Elegir Administrativa para Exportar</label>
-          <select id="filtroAdminExport" style="min-width:230px;" onchange="renderizarTablaBonos()">
-            <option value="__TODAS__">Todas las Administrativas</option>
-          </select>
-        </div>
-        <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <button class="secondary" onclick="cargarBonos()">Actualizar tabla</button>
-          <button class="export" onclick="exportarBonosCSV()">Exportar CSV</button>
-          <button class="pdf-btn" onclick="exportarBonosPDF()">Exportar PDF</button>
-        </div>
-      </div>
+     <hr style="margin:20px 0; border:none; border-top:1px solid var(--border);" />
+<div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-end; gap:12px;">
+  <div style="display:flex; flex-wrap:wrap; align-items:flex-end; gap:12px;">
+    <div>
+      <h3 style="margin-bottom:8px;">Registros y Exportación</h3>
+      <label for="filtroAdminExport">Elegir Administrativa para Exportar</label>
+      <select id="filtroAdminExport" style="min-width:210px;" onchange="renderizarTablaBonos()">
+        <option value="__TODAS__">Todas las Administrativas</option>
+      </select>
+    </div>
+    <div>
+      <label for="filtroFechaExport">Fecha del Reporte Diario</label>
+      <input type="date" id="filtroFechaExport" style="min-width:170px;" onchange="renderizarTablaBonos()" />
+    </div>
+    <div>
+      <button type="button" class="secondary" onclick="limpiarFiltroFechaBonos()">Todas las fechas</button>
+    </div>
+  </div>
+  <div style="display:flex; gap:8px; flex-wrap:wrap;">
+    <button class="secondary" onclick="cargarBonos()">Actualizar tabla</button>
+    <button class="export" onclick="exportarBonosCSV()">Exportar CSV</button>
+    <button class="pdf-btn" onclick="exportarBonosPDF()">Exportar PDF</button>
+  </div>
+</div>
       <div style="overflow-x:auto;">
         <table>
           <thead>
@@ -493,11 +502,28 @@
   }
 
   function obtenerBonosFiltrados() {
-    const seleccionada = document.getElementById("filtroAdminExport")?.value || "__TODAS__";
-    if (seleccionada === "__TODAS__") return cacheBonos;
-    return cacheBonos.filter((r) => (r.administrativa || "").trim() === seleccionada);
-  }
+  const seleccionada = document.getElementById("filtroAdminExport")?.value || "__TODAS__";
+  const fechaSel = document.getElementById("filtroFechaExport")?.value || "";
 
+  return cacheBonos.filter((r) => {
+    const cumpleAdmin = seleccionada === "__TODAS__" || (r.administrativa || "").trim() === seleccionada;
+    const cumpleFecha = !fechaSel || String(r.fecha || "").slice(0, 10) === fechaSel;
+    return cumpleAdmin && cumpleFecha;
+  });
+}
+  function limpiarFiltroFechaBonos() {
+  const inputFecha = document.getElementById("filtroFechaExport");
+  if (inputFecha) inputFecha.value = "";
+  renderizarTablaBonos();
+}
+
+  function construirSufijoExportacion() {
+  const adminSel = document.getElementById("filtroAdminExport")?.value || "__TODAS__";
+  const fechaSel = document.getElementById("filtroFechaExport")?.value || "";
+  const parteAdmin = adminSel === "__TODAS__" ? "todas" : adminSel.toLowerCase().replace(/[^a-z0-9]+/gi, "_");
+  const parteFecha = fechaSel ? `_${fechaSel}` : "";
+  return `${parteAdmin}${parteFecha}`;
+    
   function renderizarTablaBonos() {
     const filas = obtenerBonosFiltrados();
     const tbody = document.getElementById("tablaBonosBody");
@@ -537,27 +563,24 @@
   }
 
   function exportarBonosCSV() {
-    const filas = obtenerBonosFiltrados();
-    if (!filas.length) {
-      alert("No hay registros de bonos para exportar con la selección actual.");
-      return;
-    }
-    const adminSel = document.getElementById("filtroAdminExport").value;
-    const sufijo = adminSel === "__TODAS__" ? "todas" : adminSel.toLowerCase().replace(/[^a-z0-9]+/gi, "_");
-
-    const headers = [
-      "SUCURSAL", "ADMINISTRATIVA", "FECHA", "N_INGRESO", "FINANCIADOR",
-      "N_FOLIO_BONO", "VALOR_TOTAL_BONO", "VALOR_COPAGO_BONO", "N_BOLETA",
-      "VALOR_TOTAL_BOLETA", "OBSERVACIONES"
-    ];
-    const rows = filas.map((r) => [
-      r.sucursal, r.administrativa, r.fecha, r.n_ingreso, r.financiador,
-      r.n_folio_bono, r.valor_total_bono, r.valor_copago_bono, r.n_boleta || "",
-      r.valor_total_boleta, r.observaciones || ""
-    ]);
-    descargarCSV(`informe_bonos_${sufijo}.csv`, headers, rows);
+  const filas = obtenerBonosFiltrados();
+  if (!filas.length) {
+    alert("No hay registros de bonos para exportar con la Administrativa y fecha seleccionadas.");
+    return;
   }
 
+  const headers = [
+    "SUCURSAL", "ADMINISTRATIVA", "FECHA", "N_INGRESO", "FINANCIADOR",
+    "N_FOLIO_BONO", "VALOR_TOTAL_BONO", "VALOR_COPAGO_BONO", "N_BOLETA",
+    "VALOR_TOTAL_BOLETA", "OBSERVACIONES"
+  ];
+  const rows = filas.map((r) => [
+    r.sucursal, r.administrativa, r.fecha, r.n_ingreso, r.financiador,
+    r.n_folio_bono, r.valor_total_bono, r.valor_copago_bono, r.n_boleta || "",
+    r.valor_total_boleta, r.observaciones || ""
+  ]);
+  descargarCSV(`informe_bonos_${construirSufijoExportacion()}.csv`, headers, rows);
+}
   function cargarImagenComoDataURL(ruta) {
     return new Promise((resolve, reject) => {
       const img = new Image();
@@ -579,111 +602,112 @@
     });
   }
 
+  
   async function exportarBonosPDF() {
-    const filas = obtenerBonosFiltrados();
-    if (!filas.length) {
-      alert("No hay registros de bonos para generar el PDF.");
-      return;
-    }
-
-    const { jsPDF } = window.jspdf;
-    const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
-
-    const adminSel = document.getElementById("filtroAdminExport").value;
-    const etiquetaAdmin = adminSel === "__TODAS__" ? "Todas las Administrativas" : adminSel;
-    const sucursalEtiqueta = sesionActual?.sucursal || [...new Set(filas.map((f) => f.sucursal))].join(", ") || "BIOCLINIC";
-
-    doc.setFillColor(29, 86, 143);
-    doc.rect(0, 0, 297, 26, "F");
-    doc.setTextColor(255, 255, 255);
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(14);
-    doc.text("BIOCLINIC — INFORME DE REGISTRO DE BONOS", 14, 11);
-
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(9.5);
-    doc.text(`Sucursal: ${sucursalEtiqueta}   |   Administrativa: ${etiquetaAdmin}`, 14, 18);
-    doc.text(`Emitido: ${new Date().toLocaleString("es-CL")}`, 14, 23.5);
-
-    try {
-      const logo = await cargarImagenComoDataURL("Logo_bioclinic.png");
-      const boxW = 34;
-      const boxH = 18;
-      const boxX = 297 - 14 - boxW;
-      const boxY = 4;
-
-      doc.setFillColor(255, 255, 255);
-      doc.roundedRect(boxX, boxY, boxW, boxH, 2, 2, "F");
-
-      const ratio = logo.width / logo.height;
-      let drawW = boxW - 4;
-      let drawH = drawW / ratio;
-      if (drawH > boxH - 3) {
-        drawH = boxH - 3;
-        drawW = drawH * ratio;
-      }
-      const drawX = boxX + (boxW - drawW) / 2;
-      const drawY = boxY + (boxH - drawH) / 2;
-      doc.addImage(logo.dataUrl, "PNG", drawX, drawY, drawW, drawH);
-    } catch (e) {}
-
-    const sumBono = filas.reduce((acc, r) => acc + (Number(r.valor_total_bono) || 0), 0);
-    const sumCopago = filas.reduce((acc, r) => acc + (Number(r.valor_copago_bono) || 0), 0);
-    const sumBoleta = filas.reduce((acc, r) => acc + (Number(r.valor_total_boleta) || 0), 0);
-
-    doc.setTextColor(30, 41, 59);
-    doc.setFontSize(9.5);
-    doc.setFont("helvetica", "bold");
-    doc.text(
-      `Registros: ${filas.length}   ·   Total Bonos: ${fmtCLP(sumBono)}   ·   Total Copago: ${fmtCLP(sumCopago)}   ·   Total Boletas: ${fmtCLP(sumBoleta)}`,
-      14,
-      33
-    );
-
-    doc.autoTable({
-      startY: 37,
-      head: [[
-        "SUCURSAL", "ADMINISTRATIVA", "FECHA", "N° INGRESO", "FINANCIADOR",
-        "N° FOLIO BONO", "TOTAL BONO", "COPAGO BONO", "N° BOLETA", "TOTAL BOLETA", "OBSERVACIONES"
-      ]],
-      body: filas.map((r) => [
-        r.sucursal,
-        r.administrativa,
-        r.fecha,
-        r.n_ingreso,
-        r.financiador,
-        r.n_folio_bono,
-        fmtCLP(r.valor_total_bono),
-        fmtCLP(r.valor_copago_bono),
-        r.n_boleta || "-",
-        fmtCLP(r.valor_total_boleta),
-        r.observaciones || "-"
-      ]),
-      foot: [[
-        "", "TOTALES", "", "", "", "",
-        fmtCLP(sumBono), fmtCLP(sumCopago), "", fmtCLP(sumBoleta), ""
-      ]],
-      theme: "grid",
-      styles: { fontSize: 8, cellPadding: 2, textColor: [30, 41, 59] },
-      headStyles: { fillColor: [29, 86, 143], textColor: [255, 255, 255], fontStyle: "bold" },
-      footStyles: { fillColor: [238, 244, 250], textColor: [29, 86, 143], fontStyle: "bold" },
-      alternateRowStyles: { fillColor: [248, 250, 252] },
-      columnStyles: {
-        6: { halign: "right" },
-        7: { halign: "right" },
-        9: { halign: "right" }
-      },
-      didParseCell: (data) => {
-        if (data.section === "foot" && [6, 7, 9].includes(data.column.index)) {
-          data.cell.styles.halign = "right";
-        }
-      }
-    });
-
-    const sufijo = adminSel === "__TODAS__" ? "todas" : adminSel.toLowerCase().replace(/[^a-z0-9]+/gi, "_");
-    doc.save(`informe_bonos_${sufijo}.pdf`);
+  const filas = obtenerBonosFiltrados();
+  if (!filas.length) {
+    alert("No hay registros de bonos para generar el PDF con la selección actual.");
+    return;
   }
 
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+
+  const adminSel = document.getElementById("filtroAdminExport")?.value || "__TODAS__";
+  const fechaSel = document.getElementById("filtroFechaExport")?.value || "";
+  const etiquetaAdmin = adminSel === "__TODAS__" ? "Todas las Administrativas" : adminSel;
+  const etiquetaFecha = fechaSel || "Todas las fechas";
+  const sucursalEtiqueta = sesionActual?.sucursal || [...new Set(filas.map((f) => f.sucursal))].join(", ") || "BIOCLINIC";
+
+  doc.setFillColor(29, 86, 143);
+  doc.rect(0, 0, 297, 26, "F");
+  doc.setTextColor(255, 255, 255);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(14);
+  doc.text("BIOCLINIC — INFORME DE REGISTRO DE BONOS", 14, 11);
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9.5);
+  doc.text(`Sucursal: ${sucursalEtiqueta}   |   Administrativa: ${etiquetaAdmin}   |   Fecha: ${etiquetaFecha}`, 14, 18);
+  doc.text(`Emitido: ${new Date().toLocaleString("es-CL")}`, 14, 23.5);
+
+  try {
+    const logo = await cargarImagenComoDataURL("Logo_bioclinic.png");
+    const boxW = 34;
+    const boxH = 18;
+    const boxX = 297 - 14 - boxW;
+    const boxY = 4;
+
+    doc.setFillColor(255, 255, 255);
+    doc.roundedRect(boxX, boxY, boxW, boxH, 2, 2, "F");
+
+    const ratio = logo.width / logo.height;
+    let drawW = boxW - 4;
+    let drawH = drawW / ratio;
+    if (drawH > boxH - 3) {
+      drawH = boxH - 3;
+      drawW = drawH * ratio;
+    }
+    const drawX = boxX + (boxW - drawW) / 2;
+    const drawY = boxY + (boxH - drawH) / 2;
+    doc.addImage(logo.dataUrl, "PNG", drawX, drawY, drawW, drawH);
+  } catch (e) {}
+
+  const sumBono = filas.reduce((acc, r) => acc + (Number(r.valor_total_bono) || 0), 0);
+  const sumCopago = filas.reduce((acc, r) => acc + (Number(r.valor_copago_bono) || 0), 0);
+  const sumBoleta = filas.reduce((acc, r) => acc + (Number(r.valor_total_boleta) || 0), 0);
+
+  doc.setTextColor(30, 41, 59);
+  doc.setFontSize(9.5);
+  doc.setFont("helvetica", "bold");
+  doc.text(
+    `Registros: ${filas.length}   ·   Total Bonos: ${fmtCLP(sumBono)}   ·   Total Copago: ${fmtCLP(sumCopago)}   ·   Total Boletas: ${fmtCLP(sumBoleta)}`,
+    14,
+    33
+  );
+
+  doc.autoTable({
+    startY: 37,
+    head: [[
+      "SUCURSAL", "ADMINISTRATIVA", "FECHA", "N° INGRESO", "FINANCIADOR",
+      "N° FOLIO BONO", "TOTAL BONO", "COPAGO BONO", "N° BOLETA", "TOTAL BOLETA", "OBSERVACIONES"
+    ]],
+    body: filas.map((r) => [
+      r.sucursal,
+      r.administrativa,
+      r.fecha,
+      r.n_ingreso,
+      r.financiador,
+      r.n_folio_bono,
+      fmtCLP(r.valor_total_bono),
+      fmtCLP(r.valor_copago_bono),
+      r.n_boleta || "-",
+      fmtCLP(r.valor_total_boleta),
+      r.observaciones || "-"
+    ]),
+    foot: [[
+      "", "TOTALES", "", "", "", "",
+      fmtCLP(sumBono), fmtCLP(sumCopago), "", fmtCLP(sumBoleta), ""
+    ]],
+    theme: "grid",
+    styles: { fontSize: 8, cellPadding: 2, textColor: [30, 41, 59] },
+    headStyles: { fillColor: [29, 86, 143], textColor: [255, 255, 255], fontStyle: "bold" },
+    footStyles: { fillColor: [238, 244, 250], textColor: [29, 86, 143], fontStyle: "bold" },
+    alternateRowStyles: { fillColor: [248, 250, 252] },
+    columnStyles: {
+      6: { halign: "right" },
+      7: { halign: "right" },
+      9: { halign: "right" }
+    },
+    didParseCell: (data) => {
+      if (data.section === "foot" && [6, 7, 9].includes(data.column.index)) {
+        data.cell.styles.halign = "right";
+      }
+    }
+  });
+
+  doc.save(`informe_bonos_${construirSufijoExportacion()}.pdf`);
+}
   // --- CUADRATURA DE CAJA ---
   async function guardarCuadratura(e) {
     e.preventDefault();

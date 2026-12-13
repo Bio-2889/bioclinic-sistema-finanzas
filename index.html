@@ -372,6 +372,7 @@
         <div><label>Año</label><input type="number" id="repAnio" value="2026" /></div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
           <button type="button" onclick="generarReporteMensual()">Generar Reporte Mensual</button>
+          <button type="button" class="export" onclick="exportarReporteFinancieroCSV()">Exportar CSV</button>
           <button type="button" class="pdf-btn" onclick="exportarReporteFinancieroPDF()">Exportar PDF</button>
         </div>
       </div>
@@ -1399,6 +1400,56 @@
     area.innerHTML = html;
   }
 
+  async function exportarReporteFinancieroCSV() {
+    const mes = Number(document.getElementById("repMes").value);
+    const anio = Number(document.getElementById("repAnio").value);
+
+    if (!ultimoReporteFinanciero || ultimoReporteFinanciero.mes !== mes || ultimoReporteFinanciero.anio !== anio) {
+      await generarReporteMensual();
+    }
+
+    const rep = ultimoReporteFinanciero;
+    if (!rep || !rep.centros.length) {
+      alert(`No hay movimientos financieros para ${mes}/${anio}.`);
+      return;
+    }
+
+    const headers = ["TIPO", "CENTRO_DE_COSTO", "CUENTA", "INGRESOS", "EGRESOS", "RESULTADO_NETO"];
+    const rows = [];
+
+    rep.centros.forEach((c) => {
+      rows.push([
+        "CENTRO_DE_COSTO",
+        c.centro,
+        "",
+        c.ingresos,
+        c.egresos,
+        c.neto
+      ]);
+      c.cuentasLista.forEach((ct) => {
+        rows.push([
+          "CUENTA",
+          c.centro,
+          ct.cuenta,
+          ct.ingresos,
+          ct.egresos,
+          ct.neto
+        ]);
+      });
+    });
+
+    rows.push([
+      "TOTAL_GENERAL",
+      `${mes}/${anio}`,
+      "",
+      rep.totalIngresos,
+      rep.totalEgresos,
+      rep.resultadoNeto
+    ]);
+
+    descargarCSV(`reporte_financiero_${mes}_${anio}.csv`, headers, rows);
+  }
+
   function renderGraficoResultadoNetoCanvas(centros) {
     const canvas = document.createElement("canvas");
     canvas.width = 920;
@@ -1415,7 +1466,6 @@
     ctx.font = "bold 20px Arial";
     ctx.fillText("Resultado Neto: Ganancias (+) vs Pérdidas (-)", 26, 40);
 
-    // Leyenda
     ctx.fillStyle = "#ef4444";
     ctx.fillRect(420, 56, 14, 14);
     ctx.fillStyle = "#16a34a";
@@ -1539,7 +1589,6 @@
     const ry = 115;
     const depth3D = 24;
 
-    // Extrusión 3D inferior
     let angIni = 0;
     conEgresos.forEach((c, idx) => {
       const frac = (Number(c.egresos) || 0) / totalEgr;
@@ -1556,7 +1605,6 @@
       angIni = angFin;
     });
 
-    // Cara superior torta
     angIni = 0;
     conEgresos.forEach((c, idx) => {
       const frac = (Number(c.egresos) || 0) / totalEgr;
@@ -1621,7 +1669,6 @@
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
 
-    // Encabezado BIOCLINIC
     doc.setFillColor(29, 86, 143);
     doc.rect(0, 0, 297, 25, "F");
     doc.setTextColor(255, 255, 255);
@@ -1658,7 +1705,6 @@
       doc.addImage(logo.dataUrl, "PNG", boxX + (boxW - drawW) / 2, boxY + (boxH - drawH) / 2, drawW, drawH);
     } catch (e) {}
 
-    // Tabla izquierda (Centro de Costo / Cuenta) + Gráficos a la derecha
     const tablaRows = [];
     rep.centros.forEach((c) => {
       tablaRows.push({
@@ -1713,8 +1759,7 @@
           }
         }
       },
-      didDrawPage: (data) => {
-        // Colocar gráficos en la columna derecha de cada página
+      didDrawPage: () => {
         const chartX = 171;
         const chartW = 112;
         doc.addImage(graficoBarrasUrl, "PNG", chartX, 30, chartW, 68);
@@ -1724,9 +1769,6 @@
 
     doc.save(`reporte_financiero_${mes}_${anio}.pdf`);
   }
-
-  // --- FINANZAS Y REPORTE MENSUAL ---
-  async function generarReporteMensualSimpleLegacy() {}
 
   function descargarCSV(filename, headers, rows) {
     const escape = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;

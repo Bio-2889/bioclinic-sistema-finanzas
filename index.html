@@ -405,7 +405,7 @@
       </div>
     </section>
 
-    <!-- MÓDULO 2: CUADRATURA DE CAJA (COORDINADOR / ADMIN / LECTURA FINANZAS) -->
+    <!-- MÓDULO 2: CUADRATURA DE CAJA -->
     <section id="modCuadratura" class="card hidden">
       <h2>Cuadratura de Caja</h2>
       <div id="cuadraturaReadonlyNote" class="readonly-banner hidden">
@@ -587,7 +587,7 @@
       <div id="reporteMensualArea" style="margin-top:14px;"></div>
     </section>
 
-    <!-- MÓDULO 4: ARQUEO DE CAJA POR ADMINISTRATIVA (ADM / FINANZAS / ADMIN) -->
+    <!-- MÓDULO 4: ARQUEO DE CAJA POR ADMINISTRATIVA -->
     <section id="modArqueoAdm" class="card hidden">
       <div id="arqueoReadonlyNote" class="readonly-banner hidden">
         Modo solo lectura y consulta/exportación para tu perfil de Finanzas.
@@ -2404,6 +2404,64 @@
     };
   }
 
+  function construirDatosArqueoDesdeRegistro(reg) {
+    const detalleFilas = Array.isArray(reg.detalle_json?.filas) ? reg.detalle_json.filas : [];
+    const totalesCol = COLUMNAS_ARQUEO.map(() => 0);
+    let granTotalCalculado = 0;
+
+    const filas = FINANCIADORES_ARQUEO.map((financiador, rIdx) => {
+      const filaGuardada = detalleFilas.find((f) => f.financiador === financiador) || detalleFilas[rIdx] || {};
+      const valores = {};
+      let totalFila = 0;
+
+      COLUMNAS_ARQUEO.forEach((col, cIdx) => {
+        const raw = Number(filaGuardada?.valores?.[col.key]) || 0;
+        const val = col.esCantidad ? Math.floor(raw) : raw;
+        valores[col.key] = val;
+        totalesCol[cIdx] += val;
+        if (col.sumaTotalFila) {
+          totalFila += val;
+        }
+      });
+
+      const totalFinalFila = typeof filaGuardada.totalFila === "number" ? Number(filaGuardada.totalFila) : totalFila;
+      granTotalCalculado += totalFinalFila;
+      return { financiador, valores, totalFila: totalFinalFila };
+    });
+
+    const totalesColFinal = Array.isArray(reg.detalle_json?.totalesCol) && reg.detalle_json.totalesCol.length === COLUMNAS_ARQUEO.length
+      ? reg.detalle_json.totalesCol.map((v) => Number(v) || 0)
+      : totalesCol;
+
+    const idxEfectivo = COLUMNAS_ARQUEO.findIndex((c) => c.key === "efectivo");
+    const totalEfectivo = reg.total_efectivo != null
+      ? Number(reg.total_efectivo) || 0
+      : (idxEfectivo >= 0 ? totalesColFinal[idxEfectivo] : 0);
+
+    const sobrantes = Number(reg.sobrantes) || 0;
+    const faltantes = Number(reg.faltantes) || 0;
+    const totalEntregarEfectivo = reg.total_entregar_efectivo != null
+      ? Number(reg.total_entregar_efectivo) || 0
+      : (totalEfectivo + sobrantes - faltantes);
+
+    return {
+      fecha: reg.fecha || "",
+      cajero: reg.cajero || "",
+      administrativa: reg.administrativa || "",
+      sucursal: reg.sucursal || "",
+      saldoInicial: Number(reg.saldo_inicial) || 0,
+      saldoFinal: Number(reg.saldo_final) || 0,
+      filas,
+      totalesCol: totalesColFinal,
+      granTotalIngresosDia: reg.total_ingresos_dia != null ? Number(reg.total_ingresos_dia) || 0 : granTotalCalculado,
+      totalEfectivo,
+      sobrantes,
+      faltantes,
+      totalEntregarEfectivo,
+      observaciones: reg.observaciones || ""
+    };
+  }
+
   function recalcularPlanillaArqueo() {
     if (!document.getElementById("arq_0_0")) {
       inicializarMatrizArqueoDOM();
@@ -2471,8 +2529,7 @@
     descargarCSV(`arqueo_caja_${suf}${d.fecha ? "_" + d.fecha : ""}.csv`, headers, rows);
   }
 
-  async function exportarArqueoAdmPDF() {
-    const d = obtenerDatosPlanillaArqueo();
+  async function generarPDFArqueoAdm(d) {
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
 
@@ -2662,6 +2719,21 @@
     doc.save(`arqueo_caja_${suf}${d.fecha ? "_" + d.fecha : ""}.pdf`);
   }
 
+  async function exportarArqueoAdmPDF() {
+    const d = obtenerDatosPlanillaArqueo();
+    await generarPDFArqueoAdm(d);
+  }
+
+  async function exportarArqueoGuardadoPDF(id) {
+    const reg = cacheArqueosAdm.find((item) => Number(item.id) === Number(id));
+    if (!reg) {
+      alert("No se encontró el arqueo guardado para generar el PDF.");
+      return;
+    }
+    const d = construirDatosArqueoDesdeRegistro(reg);
+    await generarPDFArqueoAdm(d);
+  }
+
   function limpiarFiltroFechaArqueos() {
     const inp = document.getElementById("filtroFechaArqueoGuardado");
     if (inp) inp.value = "";
@@ -2805,6 +2877,7 @@
         <td style="white-space:nowrap;">
           <button type="button" style="padding:4px 8px; font-size:12px;" onclick="visualizarArqueoAdm(${r.id})">Visualizar</button>
           <button type="button" class="secondary" style="padding:4px 8px; font-size:12px; margin-left:4px;" onclick="verArqueoAdm(${r.id})">Cargar</button>
+          <button type="button" class="pdf-btn" style="padding:4px 8px; font-size:12px; margin-left:4px;" onclick="exportarArqueoGuardadoPDF(${r.id})">PDF</button>
           ${sesionActual?.rol !== "FINANZAS" ? `<button type="button" class="danger" style="padding:4px 8px; font-size:12px; margin-left:4px;" onclick="eliminarArqueoAdm(${r.id})">Eliminar</button>` : ""}
         </td>
       </tr>
@@ -2971,6 +3044,11 @@
     }
   }
 
+  async function descargarPDFDesdeModal() {
+    if (arqueoVisualizandoId == null) return;
+    await exportarArqueoGuardadoPDF(arqueoVisualizandoId);
+  }
+
   function descargarCSV(filename, headers, rows) {
     const escape = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const csvContent = "﻿" + [headers.map(escape).join(";"), ...rows.map((r) => r.map(escape).join(";"))].join("\n");
@@ -2991,6 +3069,7 @@
     <div class="arq-modal-hdr">
       <h3 id="modalArqueoTitulo" style="margin:0;">Detalle de Arqueo Guardado</h3>
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button type="button" class="pdf-btn" onclick="descargarPDFDesdeModal()">Descargar PDF</button>
         <button type="button" class="secondary" onclick="cargarArqueoDesdeModal()">Cargar en planilla</button>
         <button type="button" class="danger" onclick="cerrarModalArqueo()">Cerrar</button>
       </div>

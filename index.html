@@ -241,6 +241,51 @@
       resize: vertical;
       font-size: 12.5px;
     }
+    .arq-modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.55);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 60;
+    }
+    .arq-modal-backdrop.hidden {
+      display: none;
+    }
+    .arq-modal-card {
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      width: 100%;
+      max-width: 1180px;
+      max-height: 90vh;
+      overflow-y: auto;
+      padding: 18px;
+      box-shadow: 0 12px 32px rgba(15, 23, 42, 0.25);
+    }
+    .arq-modal-hdr {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 10px;
+      margin-bottom: 14px;
+    }
+    .arq-modal-meta {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 8px 12px;
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px;
+      margin-bottom: 12px;
+      font-size: 13px;
+    }
   </style>
 </head>
 <body>
@@ -2660,9 +2705,21 @@
       return;
     }
 
+    limpiarPlanillaArqueo(true);
+    document.getElementById("arqFecha").value = "";
+    if (sesionActual.rol === "ADM") {
+      document.getElementById("arqAdministrativa").value = sesionActual.codigo_usuario || "";
+      document.getElementById("arqCajero").value = sesionActual.nombre || sesionActual.codigo_usuario || "";
+      if (sesionActual.sucursal) {
+        const selArqSuc = document.getElementById("arqSucursal");
+        const match = [...selArqSuc.options].find((o) => o.value.toUpperCase() === sesionActual.sucursal.toUpperCase());
+        if (match) selArqSuc.value = match.value;
+      }
+      recalcularPlanillaArqueo();
+    }
     if (msg) {
       msg.style.color = "var(--ok)";
-      msg.textContent = "Arqueo de caja guardado en Supabase.";
+      msg.textContent = "Arqueo guardado en Supabase y planilla limpiada para un nuevo registro.";
     }
     await cargarArqueosAdm();
   }
@@ -2713,7 +2770,8 @@
         <td class="num">${fmtCLP(r.total_ingresos_dia)}</td>
         <td class="num"><strong>${fmtCLP(r.total_entregar_efectivo)}</strong></td>
         <td style="white-space:nowrap;">
-          <button type="button" class="secondary" style="padding:4px 8px; font-size:12px;" onclick="verArqueoAdm(${r.id})">Cargar</button>
+          <button type="button" style="padding:4px 8px; font-size:12px;" onclick="visualizarArqueoAdm(${r.id})">Visualizar</button>
+          <button type="button" class="secondary" style="padding:4px 8px; font-size:12px; margin-left:4px;" onclick="verArqueoAdm(${r.id})">Cargar</button>
           <button type="button" class="danger" style="padding:4px 8px; font-size:12px; margin-left:4px;" onclick="eliminarArqueoAdm(${r.id})">Eliminar</button>
         </td>
       </tr>
@@ -2776,6 +2834,109 @@
     });
   }
 
+  let arqueoVisualizandoId = null;
+
+  function visualizarArqueoAdm(id) {
+    const reg = cacheArqueosAdm.find((item) => Number(item.id) === Number(id));
+    if (!reg) return;
+
+    arqueoVisualizandoId = reg.id;
+    const titulo = document.getElementById("modalArqueoTitulo");
+    const cont = document.getElementById("modalArqueoContenido");
+    const modal = document.getElementById("modalVisualizarArqueo");
+    if (!titulo || !cont || !modal) return;
+
+    titulo.textContent = `Arqueo Guardado — ${reg.fecha || ""} (${reg.administrativa || reg.cajero || "Administrativa"})`;
+
+    const detalleFilas = Array.isArray(reg.detalle_json?.filas) ? reg.detalle_json.filas : [];
+    const totalesCol = Array.isArray(reg.detalle_json?.totalesCol) ? reg.detalle_json.totalesCol : COLUMNAS_ARQUEO.map(() => 0);
+
+    const headersHtml = `
+      <tr>
+        <th class="arq-cyan" style="min-width:120px;">FINANCIADOR</th>
+        ${COLUMNAS_ARQUEO.map((c) => `<th class="arq-cyan">${c.label.replace(/ /g, "<br/>")}</th>`).join("")}
+        <th class="arq-cyan">TOTAL</th>
+      </tr>
+    `;
+
+    const bodyHtml = FINANCIADORES_ARQUEO.map((fin, rIdx) => {
+      const filaGuardada = detalleFilas.find((f) => f.financiador === fin) || detalleFilas[rIdx] || {};
+      const vals = filaGuardada.valores || {};
+      const totFila = Number(filaGuardada.totalFila) || 0;
+      const celdas = COLUMNAS_ARQUEO.map((col) => {
+        const v = Number(vals[col.key]) || 0;
+        return `<td class="num">${col.esCantidad ? (v === 0 ? "$-" : v.toLocaleString("es-CL")) : fmtPlanillaCLP(v)}</td>`;
+      }).join("");
+      return `
+        <tr>
+          <td class="financiador-col">${fin}</td>
+          ${celdas}
+          <td class="num" style="font-weight:bold;">${fmtPlanillaCLP(totFila)}</td>
+        </tr>
+      `;
+    }).join("");
+
+    const footHtml = `
+      <tr class="arqueo-total-bar">
+        <td>TOTAL INGRESOS DEL DIA</td>
+        ${COLUMNAS_ARQUEO.map((col, cIdx) => {
+          const v = Number(totalesCol[cIdx]) || 0;
+          return `<td class="num">${col.esCantidad ? (v === 0 ? "$-" : v.toLocaleString("es-CL")) : fmtPlanillaCLP(v)}</td>`;
+        }).join("")}
+        <td class="num">${fmtPlanillaCLP(reg.total_ingresos_dia)}</td>
+      </tr>
+    `;
+
+    cont.innerHTML = `
+      <div class="arq-modal-meta">
+        <div><strong>Fecha:</strong> ${reg.fecha || "-"}</div>
+        <div><strong>Sucursal:</strong> ${reg.sucursal || "-"}</div>
+        <div><strong>Administrativa:</strong> ${reg.administrativa || "-"}</div>
+        <div><strong>Cajero:</strong> ${reg.cajero || "-"}</div>
+        <div><strong>Saldo Inicial:</strong> ${fmtPlanillaCLP(reg.saldo_inicial)}</div>
+        <div><strong>Saldo Final:</strong> ${fmtPlanillaCLP(reg.saldo_final)}</div>
+      </div>
+      <div style="overflow-x:auto;">
+        <table class="arqueo-table">
+          <thead>${headersHtml}</thead>
+          <tbody>${bodyHtml}</tbody>
+          <tfoot>${footHtml}</tfoot>
+        </table>
+      </div>
+      <div class="arqueo-cierre-grid">
+        <div class="arqueo-obs-box" style="margin-top:0;">
+          <div class="arqueo-obs-hdr">OBSERVACIONES</div>
+          <div style="padding:8px; font-size:12.5px; white-space:pre-wrap; min-height:54px;">${(reg.observaciones || "Sin observaciones").replace(/</g, "&lt;")}</div>
+        </div>
+        <table class="arqueo-cierre-table">
+          <tbody>
+            <tr><td>TOTAL EFECTIVO</td><td class="num">${fmtPlanillaCLP(reg.total_efectivo)}</td></tr>
+            <tr><td>(SOBRANTES)</td><td class="num">${fmtPlanillaCLP(reg.sobrantes)}</td></tr>
+            <tr><td>DIFERENCIAS (FALTANTES)</td><td class="num">${fmtPlanillaCLP(reg.faltantes)}</td></tr>
+            <tr class="arqueo-cierre-total"><td>TOTAL A ENTREGAR EFECTIVO</td><td class="num">${fmtPlanillaCLP(reg.total_entregar_efectivo)}</td></tr>
+          </tbody>
+        </table>
+      </div>
+    `;
+
+    modal.classList.remove("hidden");
+  }
+
+  function cerrarModalArqueo(ev) {
+    if (ev && ev.target && ev.target.id !== "modalVisualizarArqueo") return;
+    const modal = document.getElementById("modalVisualizarArqueo");
+    if (modal) modal.classList.add("hidden");
+    arqueoVisualizandoId = null;
+  }
+
+  function cargarArqueoDesdeModal() {
+    const id = arqueoVisualizandoId;
+    cerrarModalArqueo();
+    if (id != null) {
+      verArqueoAdm(id);
+    }
+  }
+
   function descargarCSV(filename, headers, rows) {
     const escape = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const csvContent = "﻿" + [headers.map(escape).join(";"), ...rows.map((r) => r.map(escape).join(";"))].join("\n");
@@ -2791,5 +2952,18 @@
   inicializarMatrizArqueoDOM();
   recalcularPlanillaArqueo();
 </script>
+<div id="modalVisualizarArqueo" class="arq-modal-backdrop hidden" onclick="cerrarModalArqueo(event)">
+  <div class="arq-modal-card" onclick="event.stopPropagation()">
+    <div class="arq-modal-hdr">
+      <h3 id="modalArqueoTitulo" style="margin:0;">Detalle de Arqueo Guardado</h3>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button type="button" class="secondary" onclick="cargarArqueoDesdeModal()">Cargar en planilla</button>
+        <button type="button" class="danger" onclick="cerrarModalArqueo()">Cerrar</button>
+      </div>
+    </div>
+    <div id="modalArqueoContenido"></div>
+  </div>
+</div>
+
 </body>
 </html>

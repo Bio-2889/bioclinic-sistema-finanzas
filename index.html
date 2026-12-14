@@ -550,6 +550,7 @@
           <div style="font-size:12.5px; color:var(--muted);">Planilla diaria de ingresos por financiador, medios de pago, cierre de efectivo y observaciones.</div>
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" id="btnGuardarArqueoAdm" onclick="guardarArqueoAdm()">Guardar Arqueo</button>
           <button type="button" class="secondary" onclick="limpiarPlanillaArqueo()">Limpiar planilla</button>
           <button type="button" class="export" onclick="exportarArqueoAdmCSV()">Exportar CSV</button>
           <button type="button" class="pdf-btn" onclick="exportarArqueoAdmPDF()">Exportar PDF</button>
@@ -662,6 +663,40 @@
           <textarea id="arqObservaciones" placeholder="Observaciones del arqueo de caja..." oninput="recalcularPlanillaArqueo()"></textarea>
         </div>
       </div>
+      <div id="arqueoMsg" class="msg"></div>
+
+      <hr style="margin:22px 0; border:none; border-top:1px solid var(--border);" />
+      <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-end; gap:12px;">
+        <div style="display:flex; flex-wrap:wrap; align-items:flex-end; gap:12px;">
+          <div>
+            <h3 style="margin-bottom:8px;">Arqueos Guardados</h3>
+            <label for="filtroFechaArqueoGuardado">Filtrar por Fecha</label>
+            <input type="date" id="filtroFechaArqueoGuardado" onchange="renderizarArqueosGuardados()" />
+          </div>
+          <div>
+            <button type="button" class="secondary" onclick="limpiarFiltroFechaArqueos()">Todas las fechas</button>
+          </div>
+        </div>
+        <button type="button" class="secondary" onclick="cargarArqueosAdm()">Actualizar lista</button>
+      </div>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Fecha</th>
+              <th>Sucursal</th>
+              <th>Administrativa</th>
+              <th>Cajero</th>
+              <th class="num">Total Ingresos Día</th>
+              <th class="num">Total a Entregar Efectivo</th>
+              <th>Acciones</th>
+            </tr>
+          </thead>
+          <tbody id="tablaArqueosGuardadosBody">
+            <tr><td colspan="7" style="text-align:center; color:var(--muted);">Abre la pestaña para cargar los arqueos guardados.</td></tr>
+          </tbody>
+        </table>
+      </div>
     </section>
   </div>
 </div>
@@ -675,6 +710,7 @@
 
   let sesionActual = null;
   let cacheBonos = [];
+  let cacheArqueosAdm = [];
   let ultimoInformeCuadratura = null;
   let ultimoReporteFinanciero = null;
 
@@ -762,6 +798,7 @@
   function cerrarSesion() {
     sesionActual = null;
     cacheBonos = [];
+    cacheArqueosAdm = [];
     ultimoInformeCuadratura = null;
     ultimoReporteFinanciero = null;
 
@@ -772,12 +809,12 @@
     alternarCampoOtro("fCuenta", "fCuentaOtra");
     alternarCampoOtro("fCentro", "fCentroOtra");
 
-    ["bonosMsg", "cuadraturaMsg", "finanzasMsg", "loginMsg"].forEach((id) => {
+    ["bonosMsg", "cuadraturaMsg", "finanzasMsg", "arqueoMsg", "loginMsg"].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.textContent = "";
     });
 
-    ["tablaBonosBody", "cuadraturaReporteArea", "reporteMensualArea"].forEach((id) => {
+    ["tablaBonosBody", "cuadraturaReporteArea", "reporteMensualArea", "tablaArqueosGuardadosBody"].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.innerHTML = "";
     });
@@ -895,6 +932,7 @@
     }
     if (idModulo === "modArqueoAdm") {
       recalcularPlanillaArqueo();
+      cargarArqueosAdm();
     }
   }
 
@@ -2575,10 +2613,172 @@
     doc.save(`arqueo_caja_${suf}${d.fecha ? "_" + d.fecha : ""}.pdf`);
   }
 
+  function limpiarFiltroFechaArqueos() {
+    const inp = document.getElementById("filtroFechaArqueoGuardado");
+    if (inp) inp.value = "";
+    renderizarArqueosGuardados();
+  }
+
+  async function guardarArqueoAdm() {
+    if (!sesionActual) return;
+    const d = obtenerDatosPlanillaArqueo();
+    if (!d.fecha) {
+      alert("Debes indicar la FECHA del arqueo antes de guardar.");
+      return;
+    }
+
+    const payload = {
+      fecha: d.fecha,
+      cajero: d.cajero || sesionActual.codigo_usuario,
+      administrativa: d.administrativa || sesionActual.codigo_usuario,
+      sucursal: (d.sucursal || sesionActual.sucursal || "").toUpperCase(),
+      saldo_inicial: d.saldoInicial,
+      saldo_final: d.saldoFinal,
+      total_ingresos_dia: d.granTotalIngresosDia,
+      total_efectivo: d.totalEfectivo,
+      sobrantes: d.sobrantes,
+      faltantes: d.faltantes,
+      total_entregar_efectivo: d.totalEntregarEfectivo,
+      observaciones: d.observaciones,
+      detalle_json: {
+        filas: d.filas,
+        totalesCol: d.totalesCol
+      },
+      usuario_codigo: sesionActual.codigo_usuario
+    };
+
+    const { error } = await db
+      .from("arqueos_administrativa")
+      .insert([payload]);
+
+    const msg = document.getElementById("arqueoMsg");
+    if (error) {
+      if (msg) {
+        msg.style.color = "var(--err)";
+        msg.textContent = "Error al guardar arqueo en Supabase: " + error.message;
+      }
+      return;
+    }
+
+    if (msg) {
+      msg.style.color = "var(--ok)";
+      msg.textContent = "Arqueo de caja guardado en Supabase.";
+    }
+    await cargarArqueosAdm();
+  }
+
+  async function cargarArqueosAdm() {
+    if (!sesionActual) return;
+    let query = db
+      .from("arqueos_administrativa")
+      .select("*")
+      .order("fecha", { ascending: false })
+      .order("id", { ascending: false });
+
+    if (sesionActual.rol === "ADM" && sesionActual.sucursal) {
+      query = query.eq("sucursal", sesionActual.sucursal.toUpperCase());
+    }
+
+    const { data, error } = await query;
+    const tbody = document.getElementById("tablaArqueosGuardadosBody");
+    if (error) {
+      if (tbody) {
+        tbody.innerHTML = `<tr><td colspan="7" style="color:var(--err);">Error al cargar arqueos: ${error.message}</td></tr>`;
+      }
+      return;
+    }
+
+    cacheArqueosAdm = data || [];
+    renderizarArqueosGuardados();
+  }
+
+  function renderizarArqueosGuardados() {
+    const tbody = document.getElementById("tablaArqueosGuardadosBody");
+    if (!tbody) return;
+
+    const fechaFiltro = document.getElementById("filtroFechaArqueoGuardado")?.value || "";
+    const filas = cacheArqueosAdm.filter((r) => !fechaFiltro || String(r.fecha || "").slice(0, 10) === fechaFiltro);
+
+    if (!filas.length) {
+      tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:var(--muted);">No hay arqueos guardados para el filtro seleccionado.</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = filas.map((r) => `
+      <tr>
+        <td>${r.fecha || ""}</td>
+        <td>${r.sucursal || ""}</td>
+        <td>${r.administrativa || ""}</td>
+        <td>${r.cajero || ""}</td>
+        <td class="num">${fmtCLP(r.total_ingresos_dia)}</td>
+        <td class="num"><strong>${fmtCLP(r.total_entregar_efectivo)}</strong></td>
+        <td style="white-space:nowrap;">
+          <button type="button" class="secondary" style="padding:4px 8px; font-size:12px;" onclick="verArqueoAdm(${r.id})">Cargar</button>
+          <button type="button" class="danger" style="padding:4px 8px; font-size:12px; margin-left:4px;" onclick="eliminarArqueoAdm(${r.id})">Eliminar</button>
+        </td>
+      </tr>
+    `).join("");
+  }
+
+  function verArqueoAdm(id) {
+    const reg = cacheArqueosAdm.find((item) => Number(item.id) === Number(id));
+    if (!reg) return;
+
+    if (!document.getElementById("arq_0_0")) {
+      inicializarMatrizArqueoDOM();
+    }
+
+    document.getElementById("arqFecha").value = reg.fecha || "";
+    document.getElementById("arqCajero").value = reg.cajero || "";
+    document.getElementById("arqAdministrativa").value = reg.administrativa || "";
+
+    const selSuc = document.getElementById("arqSucursal");
+    if (selSuc && reg.sucursal) {
+      const match = [...selSuc.options].find((o) => o.value.toUpperCase() === String(reg.sucursal).toUpperCase());
+      if (match) selSuc.value = match.value;
+    }
+
+    document.getElementById("arqSaldoInicial").value = Number(reg.saldo_inicial) || 0;
+    document.getElementById("arqSaldoFinal").value = Number(reg.saldo_final) || 0;
+    document.getElementById("arqSobrantes").value = Number(reg.sobrantes) || 0;
+    document.getElementById("arqFaltantes").value = Number(reg.faltantes) || 0;
+    document.getElementById("arqObservaciones").value = reg.observaciones || "";
+
+    const detalleFilas = reg.detalle_json?.filas || [];
+    FINANCIADORES_ARQUEO.forEach((fin, rIdx) => {
+      const filaGuardada = detalleFilas.find((f) => f.financiador === fin) || detalleFilas[rIdx];
+      COLUMNAS_ARQUEO.forEach((col, cIdx) => {
+        const inp = document.getElementById(`arq_${rIdx}_${cIdx}`);
+        if (inp) {
+          inp.value = filaGuardada?.valores?.[col.key] ?? 0;
+        }
+      });
+    });
+
+    recalcularPlanillaArqueo();
+
+    const msg = document.getElementById("arqueoMsg");
+    if (msg) {
+      msg.style.color = "var(--primary)";
+      msg.textContent = `Cargado arqueo del ${reg.fecha} (${reg.administrativa || reg.cajero || "Administrativa"}) en la planilla.`;
+    }
+    document.getElementById("modArqueoAdm")?.scrollIntoView({ behavior: "smooth" });
+  }
+
+  async function eliminarArqueoAdm(id) {
+    await eliminarRegistroSupabase("arqueos_administrativa", id, "arqueo de caja", async () => {
+      const msg = document.getElementById("arqueoMsg");
+      if (msg) {
+        msg.style.color = "var(--ok)";
+        msg.textContent = "Arqueo de caja eliminado de Supabase.";
+      }
+      await cargarArqueosAdm();
+    });
+  }
+
   function descargarCSV(filename, headers, rows) {
     const escape = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-    const csvContent = "﻿" + [headers.map(escape).join(";"), ...rows.map((r) => r.map(escape).join(";"))].join("
-");
+    const csvContent = "﻿" + [headers.map(escape).join(";"), ...rows.map((r) => r.map(escape).join(";"))].join("\n");
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");

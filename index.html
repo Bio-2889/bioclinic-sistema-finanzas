@@ -412,51 +412,89 @@
         Modo solo lectura y emisión de informes para tu perfil.
       </div>
 
-      <form id="formCuadratura" onsubmit="guardarCuadratura(event)">
-        <div class="grid">
-          <div><label>FECHA</label><input type="date" id="cFecha" required /></div>
+      <div class="tabs" style="margin-bottom:14px;">
+        <button type="button" id="subTabCuadDiario" class="tab-btn active" onclick="cambiarSubTabCuadratura('diario')">
+          Registro Diario
+        </button>
+        <button type="button" id="subTabCuadSemanal" class="tab-btn" onclick="cambiarSubTabCuadratura('semanal')">
+          Cierre Semanal y Entrega
+        </button>
+      </div>
+
+      <!-- SUB-VISTA 1: REGISTRO DIARIO -->
+      <div id="cuadSubVistaDiario">
+        <form id="formCuadratura" onsubmit="guardarCuadratura(event)">
+          <div class="grid">
+            <div><label>FECHA</label><input type="date" id="cFecha" required /></div>
+            <div>
+              <label>SUCURSAL ADM</label>
+              <select id="cSucursal" required>
+                <option value="PENINSULA">PENÍNSULA / PENINSULA</option>
+                <option value="BIOSUR">BIOSUR</option>
+                <option value="BIOPRAT">BIOPRAT</option>
+                <option value="ALTOBIO">ALTOBIO / ALTOBIOCLINIC</option>
+                <option value="ALTOBIOSUR">ALTOBIOSUR</option>
+              </select>
+            </div>
+            <div><label>ADMINISTRATIVA / CAJA</label><input type="text" id="cAdmin" placeholder="Ej: CAJA UNO o Nombre" required /></div>
+            <div><label>Efectivo</label><input type="number" step="0.01" id="mEfectivo" value="0" /></div>
+            <div><label>Excedente</label><input type="number" step="0.01" id="mExcedente" value="0" /></div>
+            <div><label>Bono Físico</label><input type="number" step="0.01" id="mBonoFisico" value="0" /></div>
+            <div><label>Tarjeta Débito</label><input type="number" step="0.01" id="mDebito" value="0" /></div>
+            <div><label>Copago Cero</label><input type="number" step="0.01" id="mCopagoCero" value="0" /></div>
+            <div><label>Transferencia</label><input type="number" step="0.01" id="mTransferencia" value="0" /></div>
+          </div>
+          <div style="margin-top:12px;">
+            <button type="submit" id="btnGuardarCuadratura">Guardar Cuadratura</button>
+          </div>
+        </form>
+        <div id="cuadraturaMsg" class="msg"></div>
+      </div>
+
+      <!-- SUB-VISTA 2: CIERRE SEMANAL Y ENTREGA -->
+      <div id="cuadSubVistaSemanal" class="hidden">
+        <div class="grid" style="align-items:end;">
           <div>
-            <label>SUCURSAL ADM</label>
-            <select id="cSucursal" required>
-              <option value="PENINSULA">PENÍNSULA / PENINSULA</option>
-              <option value="BIOSUR">BIOSUR</option>
-              <option value="BIOPRAT">BIOPRAT</option>
-              <option value="ALTOBIO">ALTOBIO / ALTOBIOCLINIC</option>
-              <option value="ALTOBIOSUR">ALTOBIOSUR</option>
+            <label for="filtroAdminCuadratura">Administrativa</label>
+            <select id="filtroAdminCuadratura">
+              <option value="__TODAS__">Todas las Administrativas</option>
             </select>
           </div>
-          <div><label>ADMINISTRATIVA / CAJA</label><input type="text" id="cAdmin" placeholder="Ej: CAJA UNO o Nombre" required /></div>
-          <div><label>Efectivo</label><input type="number" step="0.01" id="mEfectivo" value="0" /></div>
-          <div><label>Excedente</label><input type="number" step="0.01" id="mExcedente" value="0" /></div>
-          <div><label>Bono Físico</label><input type="number" step="0.01" id="mBonoFisico" value="0" /></div>
-          <div><label>Tarjeta Débito</label><input type="number" step="0.01" id="mDebito" value="0" /></div>
-          <div><label>Copago Cero</label><input type="number" step="0.01" id="mCopagoCero" value="0" /></div>
-          <div><label>Transferencia</label><input type="number" step="0.01" id="mTransferencia" value="0" /></div>
+          <div><label>Fecha Inicio</label><input type="date" id="rDesde" /></div>
+          <div><label>Fecha Hasta</label><input type="date" id="rHasta" /></div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" onclick="generarInformeCuadratura()">Calcular Período</button>
+            <button type="button" class="export" onclick="exportarCuadraturaCSV()">Exportar CSV</button>
+            <button type="button" class="pdf-btn" onclick="exportarCuadraturaPDF()">Exportar PDF</button>
+          </div>
         </div>
-        <div style="margin-top:12px;">
-          <button type="submit" id="btnGuardarCuadratura">Guardar Cuadratura</button>
-        </div>
-      </form>
-      <div id="cuadraturaMsg" class="msg"></div>
 
-      <hr style="margin:20px 0; border:none; border-top:1px solid var(--border);" />
-      <h3>Informe por Rango de Días (Diario + Resumen del Período + Arqueo)</h3>
-      <div class="grid" style="align-items:end;">
-        <div>
-          <label for="filtroAdminCuadratura">Administrativa</label>
-          <select id="filtroAdminCuadratura">
-            <option value="__TODAS__">Todas las Administrativas</option>
-          </select>
+        <div id="cuadraturaReporteArea" style="margin-top:16px;"></div>
+
+        <hr style="margin:22px 0; border:none; border-top:1px solid var(--border);" />
+        <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px;">
+          <h3 style="margin:0;">Entregas Guardadas (Resumen Semanal + Efectivo Entregado)</h3>
+          <button type="button" class="secondary" onclick="cargarEntregasCuadratura()">Actualizar entregas</button>
         </div>
-        <div><label>Fecha Inicio</label><input type="date" id="rDesde" /></div>
-        <div><label>Fecha Hasta</label><input type="date" id="rHasta" /></div>
-        <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <button type="button" onclick="generarInformeCuadratura()">Visualizar Informe</button>
-          <button type="button" class="export" onclick="exportarCuadraturaCSV()">Exportar Informe</button>
-          <button type="button" class="pdf-btn" onclick="exportarCuadraturaPDF()">Exportar PDF</button>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Período</th>
+                <th>Administrativa</th>
+                <th class="num">Efectivo Registrado</th>
+                <th class="num">Efectivo Entregado</th>
+                <th class="num">Diferencia</th>
+                <th class="num">Gran Total Período</th>
+                <th>Acciones</th>
+              </tr>
+            </thead>
+            <tbody id="tablaEntregasCuadraturaBody">
+              <tr><td colspan="7" style="text-align:center; color:var(--muted);">Abre "Cierre Semanal y Entrega" para ver el historial.</td></tr>
+            </tbody>
+          </table>
         </div>
       </div>
-      <div id="cuadraturaReporteArea" style="margin-top:16px;"></div>
     </section>
 
     <!-- MÓDULO 3: FINANZAS Y REPORTE MENSUAL -->
@@ -759,6 +797,7 @@
   let sesionActual = null;
   let cacheBonos = [];
   let cacheArqueosAdm = [];
+  let cacheEntregasCuadratura = [];
   let ultimoInformeCuadratura = null;
   let ultimoReporteFinanciero = null;
 
@@ -847,6 +886,7 @@
     sesionActual = null;
     cacheBonos = [];
     cacheArqueosAdm = [];
+    cacheEntregasCuadratura = [];
     ultimoInformeCuadratura = null;
     ultimoReporteFinanciero = null;
 
@@ -867,6 +907,11 @@
       if (el) el.innerHTML = "";
     });
 
+    const tbodyEnt = document.getElementById("tablaEntregasCuadraturaBody");
+    if (tbodyEnt) {
+      tbodyEnt.innerHTML = `<tr><td colspan="7" style="text-align:center; color:var(--muted);">Abre "Cierre Semanal y Entrega" para ver el historial.</td></tr>`;
+    }
+
     const tbodyMov = document.getElementById("tablaMovimientosFinanzasBody");
     if (tbodyMov) {
       tbodyMov.innerHTML = `<tr><td colspan="7" style="text-align:center; color:var(--muted);">Pulsa "Actualizar movimientos" para ver o eliminar registros.</td></tr>`;
@@ -885,6 +930,7 @@
       filtroFecha.value = "";
     }
 
+    cambiarSubTabCuadratura("diario");
     limpiarPlanillaArqueo(true);
 
     document.getElementById("loginPass").value = "";
@@ -975,6 +1021,9 @@
     if (idModulo === "modBonos") cargarBonos();
     if (idModulo === "modCuadratura") {
       db.from("cuadratura_caja").select("administrativa").then(({ data }) => poblarFiltroAdminCuadratura(data || []));
+      if (!document.getElementById("cuadSubVistaSemanal")?.classList.contains("hidden")) {
+        cargarEntregasCuadratura();
+      }
     }
     if (idModulo === "modFinanzas") {
       cargarMovimientosFinanzas();
@@ -1264,6 +1313,19 @@
   // --- CUADRATURA DE CAJA ---
   const DENOMINACIONES_CLP = [5, 10, 50, 100, 500, 1000, 2000, 5000, 10000, 20000];
 
+  function cambiarSubTabCuadratura(vista) {
+    const esDiario = vista === "diario";
+    document.getElementById("subTabCuadDiario")?.classList.toggle("active", esDiario);
+    document.getElementById("subTabCuadSemanal")?.classList.toggle("active", !esDiario);
+    document.getElementById("cuadSubVistaDiario")?.classList.toggle("hidden", !esDiario);
+    document.getElementById("cuadSubVistaSemanal")?.classList.toggle("hidden", esDiario);
+
+    if (!esDiario) {
+      db.from("cuadratura_caja").select("administrativa").then(({ data }) => poblarFiltroAdminCuadratura(data || []));
+      cargarEntregasCuadratura();
+    }
+  }
+
   function poblarFiltroAdminCuadratura(filas) {
     const sel = document.getElementById("filtroAdminCuadratura");
     if (!sel) return;
@@ -1413,34 +1475,8 @@
     const puedeBorrar = sesionActual?.rol !== "FINANZAS";
 
     let html = "";
-    Object.keys(porFecha).sort().forEach((fecha) => {
-      const items = porFecha[fecha];
-      html += `<h4>Día: ${fecha}</h4><table><thead><tr><th>Sucursal</th><th>Administrativa / Caja</th>`;
-      medios.forEach(([, label]) => { html += `<th class="num">${label}</th>`; });
-      html += `<th class="num">Total Administrativa</th><th>Acción</th></tr></thead><tbody>`;
 
-      const diaTotales = { efectivo: 0, excedente: 0, bono_fisico: 0, tarjeta_debito: 0, copago_cero: 0, transferencia: 0, total: 0 };
-      items.forEach((it) => {
-        let totAdmin = 0;
-        html += `<tr><td>${it.sucursal}</td><td>${it.administrativa}</td>`;
-        medios.forEach(([k]) => {
-          const v = Number(it[k]) || 0;
-          totAdmin += v;
-          diaTotales[k] += v;
-          html += `<td class="num">${fmtCLP(v)}</td>`;
-        });
-        diaTotales.total += totAdmin;
-        html += `<td class="num"><strong>${fmtCLP(totAdmin)}</strong></td>`;
-        html += `<td>${puedeBorrar ? `<button type="button" class="danger" style="padding:4px 8px; font-size:12px;" onclick="eliminarCuadratura(${it.id})">Eliminar</button>` : "-"}</td></tr>`;
-      });
-
-      html += `<tr class="total-row"><td colspan="2">Resumen Diario (${fecha})</td>`;
-      medios.forEach(([k]) => { html += `<td class="num">${fmtCLP(diaTotales[k])}</td>`; });
-      html += `<td class="num">${fmtCLP(diaTotales.total)}</td><td></td></tr></tbody></table>`;
-    });
-
-    html += `<hr style="margin:20px 0; border:none; border-top:2px solid var(--border);" />`;
-    html += `<h3>Resumen por Período Seleccionado (${adminSel === "__TODAS__" ? "Todas" : adminSel} · ${desde || "Inicio"} a ${hasta || "Actual"})</h3>`;
+    html += `<h3>Resumen del Período (${adminSel === "__TODAS__" ? "Todas" : adminSel} · ${desde || "Inicio"} a ${hasta || "Actual"})</h3>`;
     html += `<table><thead><tr><th>Concepto</th>`;
     medios.forEach(([, label]) => { html += `<th class="num">${label}</th>`; });
     html += `<th class="num">Gran Total</th></tr></thead><tbody><tr class="total-row"><td>Total Período</td>`;
@@ -1477,8 +1513,178 @@
       </tr>
     </tbody></table>`;
 
+    if (sesionActual?.rol !== "FINANZAS") {
+      html += `
+        <div style="margin-top:12px; display:flex; flex-wrap:wrap; gap:10px; align-items:flex-end;">
+          <div style="flex:1; min-width:240px;">
+            <label for="obsEntregaSemanal">Observación de Entrega Semanal</label>
+            <input type="text" id="obsEntregaSemanal" placeholder="Ej: Entrega cerrada viernes, billetes revisados..." />
+          </div>
+          <button type="button" class="export" onclick="guardarEntregaCuadratura()">Guardar Entrega</button>
+        </div>
+      `;
+    }
+
+    let detalleHtml = "";
+    Object.keys(porFecha).sort().forEach((fecha) => {
+      const items = porFecha[fecha];
+      detalleHtml += `<h4>Día: ${fecha}</h4><table><thead><tr><th>Sucursal</th><th>Administrativa / Caja</th>`;
+      medios.forEach(([, label]) => { detalleHtml += `<th class="num">${label}</th>`; });
+      detalleHtml += `<th class="num">Total Administrativa</th><th>Acción</th></tr></thead><tbody>`;
+
+      const diaTotales = { efectivo: 0, excedente: 0, bono_fisico: 0, tarjeta_debito: 0, copago_cero: 0, transferencia: 0, total: 0 };
+      items.forEach((it) => {
+        let totAdmin = 0;
+        detalleHtml += `<tr><td>${it.sucursal}</td><td>${it.administrativa}</td>`;
+        medios.forEach(([k]) => {
+          const v = Number(it[k]) || 0;
+          totAdmin += v;
+          diaTotales[k] += v;
+          detalleHtml += `<td class="num">${fmtCLP(v)}</td>`;
+        });
+        diaTotales.total += totAdmin;
+        detalleHtml += `<td class="num"><strong>${fmtCLP(totAdmin)}</strong></td>`;
+        detalleHtml += `<td>${puedeBorrar ? `<button type="button" class="danger" style="padding:4px 8px; font-size:12px;" onclick="eliminarCuadratura(${it.id})">Eliminar</button>` : "-"}</td></tr>`;
+      });
+
+      detalleHtml += `<tr class="total-row"><td colspan="2">Resumen Diario (${fecha})</td>`;
+      medios.forEach(([k]) => { detalleHtml += `<td class="num">${fmtCLP(diaTotales[k])}</td>`; });
+      detalleHtml += `<td class="num">${fmtCLP(diaTotales.total)}</td><td></td></tr></tbody></table>`;
+    });
+
+    html += `
+      <details style="margin-top:16px; border:1px solid var(--border); border-radius:6px; padding:10px 12px; background:#f8fafc;">
+        <summary style="cursor:pointer; font-weight:bold; color:var(--primary);">
+          Ver desglose diario (${Object.keys(porFecha).length} día(s) / ${filas.length} registro(s))
+        </summary>
+        <div style="margin-top:10px;">${detalleHtml}</div>
+      </details>
+    `;
+
     area.innerHTML = html;
     recalcularArqueoEfectivo();
+  }
+
+  async function guardarEntregaCuadratura() {
+    if (!sesionActual || sesionActual.rol === "FINANZAS") return;
+    if (!ultimoInformeCuadratura) {
+      alert("Primero calcula un período en Cierre Semanal y Entrega.");
+      return;
+    }
+
+    const { totalRango, adminSel, desde, hasta, filas } = ultimoInformeCuadratura;
+    const arqueo = obtenerArqueoActual();
+    const fechaInicio = desde || filas[0]?.fecha;
+    const fechaFin = hasta || filas[filas.length - 1]?.fecha;
+
+    if (!fechaInicio || !fechaFin) {
+      alert("No se pudo determinar el rango de fechas del período.");
+      return;
+    }
+
+    const obs = (document.getElementById("obsEntregaSemanal")?.value || "").trim();
+    const sucursalUnica = [...new Set(filas.map((f) => f.sucursal).filter(Boolean))];
+
+    const payload = {
+      fecha_inicio: fechaInicio,
+      fecha_fin: fechaFin,
+      administrativa: adminSel && adminSel !== "__TODAS__" ? adminSel : "TODAS",
+      sucursal: sucursalUnica.length === 1 ? sucursalUnica[0] : (sucursalUnica.join(", ") || null),
+      efectivo_registrado: arqueo.totalEfectivoRango,
+      efectivo_entregado: arqueo.totalContado,
+      diferencia: arqueo.diferencia,
+      gran_total_periodo: totalRango.total,
+      resumen_medios_json: totalRango,
+      denominaciones_json: arqueo.items.filter((it) => it.cant > 0),
+      observaciones: obs || null,
+      creado_por: sesionActual.codigo_usuario
+    };
+
+    const { error } = await db.from("entregas_cuadratura").insert([payload]);
+    if (error) {
+      alert("Error al guardar entrega en Supabase: " + error.message);
+      return;
+    }
+
+    alert("Entrega semanal guardada correctamente.");
+    await cargarEntregasCuadratura();
+  }
+
+  async function cargarEntregasCuadratura() {
+    if (!sesionActual) return;
+    const tbody = document.getElementById("tablaEntregasCuadraturaBody");
+    if (!tbody) return;
+
+    const { data, error } = await db
+      .from("entregas_cuadratura")
+      .select("*")
+      .order("fecha_fin", { ascending: false })
+      .order("id", { ascending: false });
+
+    if (error) {
+      tbody.innerHTML = `<tr><td colspan="7" style="color:var(--err);">Error al cargar entregas: ${error.message}</td></tr>`;
+      return;
+    }
+
+    cacheEntregasCuadratura = data || [];
+    renderizarEntregasCuadratura();
+  }
+
+  function renderizarEntregasCuadratura() {
+    const tbody = document.getElementById("tablaEntregasCuadraturaBody");
+    if (!tbody) return;
+
+    if (!cacheEntregasCuadratura.length) {
+      tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:var(--muted);">No hay entregas semanales guardadas aún.</td></tr>`;
+      return;
+    }
+
+    const puedeBorrar = sesionActual?.rol !== "FINANZAS";
+    tbody.innerHTML = cacheEntregasCuadratura.map((r) => {
+      const dif = Number(r.diferencia) || 0;
+      const difTexto = (dif > 0 ? "+" : "") + fmtCLP(dif);
+      return `
+        <tr>
+          <td>${r.fecha_inicio} a ${r.fecha_fin}</td>
+          <td>${r.administrativa || "TODAS"}</td>
+          <td class="num">${fmtCLP(r.efectivo_registrado)}</td>
+          <td class="num"><strong>${fmtCLP(r.efectivo_entregado)}</strong></td>
+          <td class="num ${dif !== 0 ? "neg" : ""}">${difTexto}</td>
+          <td class="num">${fmtCLP(r.gran_total_periodo)}</td>
+          <td style="white-space:nowrap;">
+            <button type="button" style="padding:4px 8px; font-size:12px;" onclick="visualizarEntregaCuadratura(${r.id})">Visualizar</button>
+            ${puedeBorrar ? `<button type="button" class="danger" style="padding:4px 8px; font-size:12px; margin-left:4px;" onclick="eliminarEntregaCuadratura(${r.id})">Eliminar</button>` : ""}
+          </td>
+        </tr>
+      `;
+    }).join("");
+  }
+
+  function visualizarEntregaCuadratura(id) {
+    const reg = cacheEntregasCuadratura.find((item) => Number(item.id) === Number(id));
+    if (!reg) return;
+
+    const denoms = Array.isArray(reg.denominaciones_json) ? reg.denominaciones_json : [];
+    const detalleDenoms = denoms.length
+      ? denoms.map((d) => `$${Number(d.denom).toLocaleString("es-CL")} × ${d.cant} = ${fmtCLP(d.subtotal)}`).join("\n")
+      : "Sin desglose de billetes/monedas registrado.";
+
+    alert(
+      `Entrega: ${reg.fecha_inicio} a ${reg.fecha_fin}\n` +
+      `Administrativa: ${reg.administrativa}\n` +
+      `Efectivo Registrado: ${fmtCLP(reg.efectivo_registrado)}\n` +
+      `Efectivo Entregado: ${fmtCLP(reg.efectivo_entregado)}\n` +
+      `Diferencia: ${fmtCLP(reg.diferencia)}\n` +
+      `Gran Total Período: ${fmtCLP(reg.gran_total_periodo)}\n` +
+      `Observación: ${reg.observaciones || "-"}\n\n` +
+      `Conteo:\n${detalleDenoms}`
+    );
+  }
+
+  async function eliminarEntregaCuadratura(id) {
+    await eliminarRegistroSupabase("entregas_cuadratura", id, "entrega de cuadratura", async () => {
+      await cargarEntregasCuadratura();
+    });
   }
 
   function exportarCuadraturaCSV() {
